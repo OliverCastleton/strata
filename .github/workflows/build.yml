@@ -3,8 +3,18 @@ name: build
 # Builds Strata for Windows and Linux and publishes a GitHub release.
 # Runs when the pinned upstream version, the patches or the GN flags change on
 # main, or by hand from the Actions tab. A full build takes many hours.
+#
+# Which platforms: the "platforms" input when started by hand, otherwise the
+# repository variable BUILD_PLATFORMS (both | linux | windows), default both.
+# Set BUILD_PLATFORMS=linux to pause Windows builds.
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to build
+        type: choice
+        options: [default, both, linux, windows]
+        default: default
   push:
     branches: [main]
     paths:
@@ -26,16 +36,36 @@ jobs:
   check:
     uses: ./.github/workflows/check.yml
 
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      platforms: ${{ steps.p.outputs.platforms }}
+    steps:
+      - id: p
+        env:
+          INPUT: ${{ inputs.platforms }}
+          VAR: ${{ vars.BUILD_PLATFORMS }}
+        run: |
+          p="$INPUT"
+          if [ -z "$p" ] || [ "$p" = default ]; then p="${VAR:-both}"; fi
+          case "$p" in both|linux|windows) ;; *) echo "Unknown platforms: $p"; exit 1 ;; esac
+          echo "Building: $p"
+          echo "platforms=$p" >> "$GITHUB_OUTPUT"
+
   windows:
-    needs: check
+    needs: [check, plan]
+    if: needs.plan.outputs.platforms != 'linux'
     uses: ./.github/workflows/build-windows.yml
 
   linux:
-    needs: check
+    needs: [check, plan]
+    if: needs.plan.outputs.platforms != 'windows'
     uses: ./.github/workflows/build-linux.yml
 
   release:
-    needs: [windows, linux]
+    needs: [plan, windows, linux]
+    # Publish whatever was asked for, once every platform that ran succeeded.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +95,9 @@ jobs:
           done
           (cd dist && sha256sum * > SHA256SUMS)
           ls -la dist
-          test -n "$(ls dist/*windows-x64.zip)" && test -n "$(ls dist/*linux.tar.xz)"
+          p="${{ needs.plan.outputs.platforms }}"
+          if [ "$p" != linux ]; then test -n "$(ls dist/*windows-x64.zip)"; fi
+          if [ "$p" != windows ]; then test -n "$(ls dist/*linux.tar.xz)"; fi
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,5 +106,5 @@ jobs:
           gh release create "v$v" dist/* \
             --target "${{ github.sha }}" \
             --title "Strata $v" \
-            --notes "Strata $v, built from ungoogled-chromium $(cat upstream/linux/ungoogled-chromium/chromium_version.txt)."
+            --notes "Strata $v (${{ needs.plan.outputs.platforms }}), built from ungoogled-chromium $(cat upstream/linux/ungoogled-chromium/chromium_version.txt)."
 
