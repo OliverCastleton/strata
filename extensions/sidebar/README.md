@@ -7,13 +7,14 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 ## Features
 
 - Vertical tabs for the current window, with pinned tabs as an icon row
-- Groups inside groups, with names and colours (click the dot to change colour)
+- Groups inside groups, with names and colours (right-click a group to pick its colour)
 - Rename any tab (double-click it, or press F2 for the current tab); renamed tabs show in italics
 - Save a group, close it, and reopen it later with its subgroups and tab names
 - Search tabs and groups (Ctrl+F)
-- Compact mode: icons only, for a narrow panel
+- Icons-only rail: hover it to peek at the full sidebar
+- Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
-- Right-click a tab or group (or use ⋯) for every action
+- Right-click a tab, group or saved group for every action
 - Groups and tab names survive a browser restart (tabs are re-matched by URL)
 
 Limits as an extension: the side panel's width is set by dragging its edge and
@@ -45,3 +46,7 @@ npm run typecheck
 `src/model.ts` holds all the logic as pure functions (tested in `test/`).
 `src/background.ts` owns every write to storage; the panel (`src/panel.ts`)
 sends it named operations (`src/ops.ts`), so the two never overwrite each other.
+
+The look comes from the Strata design kit in `design/` (tokens, `st-` components,
+bundled fonts), which `build.mjs` copies into `dist/kit/`. Skin and theme code
+shared with the other bundled extensions is in `extensions/shared/ui.ts`.

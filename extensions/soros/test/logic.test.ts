@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { batch, browserName, checkServer, siteOf, step, type TrackState } from "../src/tracking";
 import { category, decide, inWindow, limitText, localUseS, verdict, windows, type Limit, type Policy } from "../src/policy";
+import { clock, strata } from "../src/view";
 
 // Same cases as Soros' browser-extension/test.js, so the port behaves the same.
 describe("tracking (ported)", () => {
@@ -155,5 +156,24 @@ describe("limits", () => {
     expect(windows(bedtime, NOW).length).toBe(2);
     expect(inWindow(limit({ from_time: "09:00", until_time: "12:00" }), NOW)).toBe(true);
     expect(limitText(bedtime)).toBe("No YouTube (23:00–06:00)");
+  });
+});
+
+describe("view helpers", () => {
+  it("draws a 50 min session as 10 five-minute layers", () => {
+    const l = strata(50 * 60_000, 18 * 60_000);
+    expect(l).toHaveLength(10);
+    expect(l.filter((x) => x.state === "done")).toHaveLength(3);
+    expect(l[3]).toEqual({ state: "now", p: 60 });
+    expect(l[4].state).toBe("todo");
+  });
+  it("caps long sessions at 12 layers", () => {
+    expect(strata(180 * 60_000, 0)).toHaveLength(12);
+    expect(strata(180 * 60_000, 999 * 60_000).every((x) => x.state === "done")).toBe(true);
+  });
+  it("formats a countdown", () => {
+    expect(clock(31 * 60_000 + 12_000)).toBe("31:12");
+    expect(clock(3_725_000)).toBe("1:02:05");
+    expect(clock(-5)).toBe("0:00");
   });
 });

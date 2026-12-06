@@ -6,6 +6,9 @@ const watch = process.argv.includes("--watch");
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist", { recursive: true });
 cpSync("static", "dist", { recursive: true });
+// The Strata design kit (tokens, components, bundled OFL fonts) from design/.
+cpSync("../../design/css", "dist/kit/css", { recursive: true });
+cpSync("../../design/fonts", "dist/kit/fonts", { recursive: true });
 
 const options = {
   entryPoints: ["src/background.ts", "src/panel.ts"],

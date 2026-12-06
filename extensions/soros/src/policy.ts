@@ -145,7 +145,7 @@ export function localUseS(l: Limit, p: Policy, stretches: Stretch[], sinceMs: nu
 
 export type Decision =
   | { kind: "fine" }
-  | { kind: "focus"; name: string; activity: string; until: number }
+  | { kind: "focus"; name: string; activity: string; since: number; until: number }
   | { kind: "block"; limit: Limit; name: string; usedMin: number }
   | { kind: "nudge"; limit: Limit; name: string; usedMin: number };
 
@@ -167,7 +167,7 @@ export function decide(p: Policy, domain: string, ctx: Context): Decision {
   const activity = cur?.slug ?? null;
   const focusUntil = cur?.block && cur.until ? Date.parse(cur.until) : NaN;
   if (cur && now < focusUntil && verdict(p, activity, domain) === "distraction") {
-    return { kind: "focus", name, activity: cur.name, until: focusUntil };
+    return { kind: "focus", name, activity: cur.name, since: Date.parse(cur.since), until: focusUntil };
   }
   const grantedBy = new Map<number, number>();
   for (const o of p.overrides) grantedBy.set(o.limit_id, Math.max(grantedBy.get(o.limit_id) ?? 0, Date.parse(o.until)));

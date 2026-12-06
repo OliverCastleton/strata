@@ -42,3 +42,7 @@ npm ci && npm run build   # load dist/ unpacked
 npm test                  # tracking and blocking logic
 npm run typecheck
 ```
+
+The pages use the Strata design kit (`design/`, copied into `dist/kit/` by
+`build.mjs`). Pick the skin and theme at the bottom of the settings page; it's
+stored per extension, so set it here and in the sidebar.

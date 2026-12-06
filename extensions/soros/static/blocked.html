@@ -1,27 +1,42 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Not now</title>
-<link rel="stylesheet" href="common.css">
-<style>
-  body { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-  main { max-width: 440px; text-align: center; }
-  .big { font-size: 44px; margin-bottom: 4px; }
-  h1 { font-size: 22px; } p { margin: 8px 0; }
-  #timer { font-size: 34px; font-variant-numeric: tabular-nums; font-weight: 600; margin: 12px 0; }
-  form { margin-top: 18px; text-align: left; } form .row { margin-top: 8px; }
-  details { margin-top: 18px; } summary { cursor: pointer; color: var(--muted); }
-</style></head>
-<body><main>
-  <div class="big" id="emoji">🎯</div>
-  <h1 id="title">Not now</h1>
-  <p id="why" class="muted"></p>
-  <div id="timer" hidden></div>
-  <div class="row" style="justify-content:center"><button id="back">Leave</button></div>
-  <details id="more" hidden>
-    <summary>I need more time</summary>
-    <form id="more-form">
-      <label class="muted" for="reason">Why? Soros keeps a note of it.</label>
-      <input id="reason" minlength="3" maxlength="300" required placeholder="e.g. watching a lecture recording">
-      <div class="row"><button type="submit" data-min="5">5 more min</button><button type="submit" data-min="15">15 more min</button></div>
-    </form>
-  </details>
-</main><script type="module" src="blocked.js"></script></body></html>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Not now</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="soros.css">
+  <style>
+    html, body { height: 100%; }
+    body { background: var(--st-page); }
+    .st-blocked p { max-width: 440px; color: var(--st-text-2); }
+    #mark { color: var(--st-accent-text); }
+    details { width: min(380px, 100%); text-align: left; }
+    summary { cursor: pointer; color: var(--st-text-3); text-align: center; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    details[open] summary { margin-bottom: var(--st-space-5); }
+  </style>
+</head>
+<body>
+  <main class="st-blocked">
+    <span id="mark"></span>
+    <div class="so-stack" style="align-items:center">
+      <h1 id="title">Not now</h1>
+      <p id="why"></p>
+    </div>
+    <span class="st-timer" id="timer" hidden></span>
+    <div class="st-strata" id="strata" role="img" hidden></div>
+    <button type="button" class="st-btn st-btn-primary" id="back">Leave</button>
+    <details id="more" hidden>
+      <summary>I need more time</summary>
+      <form id="more-form" class="so-stack">
+        <label class="so-field"><span>Why? Soros keeps a note of it.</span>
+          <input id="reason" class="so-input" minlength="3" maxlength="300" required placeholder="e.g. watching a lecture recording"></label>
+        <div class="so-btns"><button type="submit" class="st-btn" data-min="5">5 more min</button><button type="submit" class="st-btn" data-min="15">15 more min</button></div>
+      </form>
+    </details>
+  </main>
+  <script type="module" src="blocked.js"></script>
+</body>
+</html>

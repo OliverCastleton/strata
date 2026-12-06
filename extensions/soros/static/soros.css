@@ -1,0 +1,33 @@
+/* Soros for Strata pages, on top of the Strata kit (kit/css). */
+html, body { margin: 0; }
+body { background: var(--st-surface); }
+[data-skin] a { color: var(--st-accent-text); text-decoration: none; cursor: pointer; }
+[data-skin] code { font-family: var(--st-font-mono); font-size: var(--st-fs-xs); }
+[hidden] { display: none !important; }
+
+/* form fields in the kit's style */
+.so-field { display: flex; flex-direction: column; gap: var(--st-space-2); }
+.so-field > span { font-size: var(--st-fs-sm); color: var(--st-text-2); }
+.so-input, [data-skin] select.so-input {
+  width: 100%; height: var(--st-field-h); padding: 0 var(--st-space-4);
+  background: var(--st-field); color: var(--st-text); border: var(--st-border-w) solid var(--st-border); border-radius: var(--st-radius-sm);
+  outline: 0; font: inherit;
+}
+.so-input:focus { border-color: var(--st-focus); box-shadow: 0 0 0 1px var(--st-focus); }
+.so-check { display: flex; align-items: center; gap: var(--st-space-4); min-height: var(--st-row-h); color: var(--st-text-2); cursor: pointer; }
+.so-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--st-accent); }
+.so-hint { font-size: var(--st-fs-sm); color: var(--st-text-3); }
+.so-bad { color: var(--st-danger); }
+.so-ok { color: var(--st-accent-text); }
+.so-stack { display: flex; flex-direction: column; gap: var(--st-space-3); }
+.so-btns { display: flex; gap: var(--st-space-3); }
+.so-btns > .st-btn { flex: 1 1 0; }
+.so-big { font-size: var(--st-fs-lg); font-weight: var(--st-fw-bold); }
+
+/* usage bars for limits */
+.so-meter { height: 4px; border-radius: var(--st-radius-pill); background: var(--st-hover); overflow: hidden; }
+.so-meter > i { display: block; height: 100%; background: var(--st-accent); border-radius: inherit; }
+.so-meter.is-full > i { background: var(--st-danger); }
+.so-limit { display: flex; flex-direction: column; gap: var(--st-space-2); padding: var(--st-space-2) 0; }
+.st-chip.is-bad { color: var(--st-danger); border-color: color-mix(in srgb, var(--st-danger) 50%, transparent); }
+.st-chip.is-ok { color: var(--st-accent-text); }

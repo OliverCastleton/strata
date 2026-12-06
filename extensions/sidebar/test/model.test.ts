@@ -16,6 +16,7 @@ import {
   renameTab,
   restoreSteps,
   saveGroup,
+  setGroupColor,
   tabChangedWindow,
   type Node,
   type State,
@@ -51,6 +52,13 @@ describe("groups", () => {
   it("builds a nested tree ordered by tab position", () => {
     const { s, tabs } = setup();
     expect(names(buildTree(s, W, tabs))).toEqual([1, { Uni: [2, { Math: [3] }] }, 4, { Soros: [5] }]);
+  });
+
+  it("sets a group colour from the palette and ignores unknown ones", () => {
+    const { s } = setup();
+    const t = setGroupColor(s, "uni", "orange");
+    expect(t.groups.uni.color).toBe("orange");
+    expect(setGroupColor(t, "uni", "magenta" as never).groups.uni.color).toBe("orange");
   });
 
   it("counts tabs in subgroups", () => {

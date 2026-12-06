@@ -9,6 +9,7 @@ export const OPS = {
   createGroup: M.createGroup,
   renameGroup: M.renameGroup,
   cycleGroupColor: M.cycleGroupColor,
+  setGroupColor: M.setGroupColor,
   toggleCollapsed: M.toggleCollapsed,
   moveGroup: M.moveGroup,
   deleteGroup: M.deleteGroup,

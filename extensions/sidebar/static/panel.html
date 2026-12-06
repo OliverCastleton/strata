@@ -1,19 +1,35 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-skin="dune" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <title>Strata</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-  <header class="toolbar">
-    <input id="search" type="search" placeholder="Search tabs  (Ctrl+F)" autocomplete="off">
-    <button id="new-tab" title="New tab">＋</button>
-    <button id="new-group" title="New group (with the current tab)">▤</button>
-    <button id="compact" title="Icons only" aria-pressed="false">◧</button>
-  </header>
-  <main id="list"></main>
-  <div id="flash" role="status"></div>
+  <div class="st-app" id="app">
+    <nav class="st-rail" id="rail" aria-label="Tabs (icons)"></nav>
+    <aside class="st-side" id="side" aria-label="Sidebar">
+      <div class="st-side-head">
+        <span class="st-side-mark" data-icon="layers"></span>
+        <span class="st-side-title st-grow">Strata</span>
+        <button type="button" class="st-iconbtn" id="new-group" title="New group (with the current tab)" aria-label="New group" data-icon="folder"></button>
+        <button type="button" class="st-iconbtn" id="skin" title="Skin and theme" aria-label="Skin and theme" data-icon="palette"></button>
+        <button type="button" class="st-iconbtn" id="compact" title="Icons only" aria-label="Icons only" aria-pressed="false" data-icon="sidebar"></button>
+      </div>
+      <label class="st-search">
+        <span data-icon="search" data-size="14"></span>
+        <input id="search" type="text" placeholder="Search tabs" aria-label="Search tabs" autocomplete="off">
+        <span class="st-kbd">Ctrl F</span>
+      </label>
+      <div class="st-pins" id="pins"></div>
+      <div class="st-tabs" id="tabs" role="tree" aria-label="Tabs"></div>
+      <div class="st-saved" id="saved"></div>
+    </aside>
+  </div>
+  <div class="st-flash" id="flash" role="status"></div>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

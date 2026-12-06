@@ -1,37 +1,68 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Soros</title>
-<link rel="stylesheet" href="common.css">
-<style>
-  body { width: 320px; padding: 12px; }
-  .now { font-size: 14px; font-weight: 600; }
-  .limit { margin: 6px 0; } .limit .row { justify-content: space-between; }
-  .durations { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
-  footer { margin-top: 12px; display: flex; justify-content: space-between; font-size: 12px; }
-  a { color: var(--accent); cursor: pointer; text-decoration: none; }
-</style></head>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Soros</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="soros.css">
+  <style>
+    body { width: 340px; }
+    .st-panel { width: 100%; border: 0; border-radius: 0; }
+    .st-panel-body { overflow: visible; padding-top: var(--st-space-3); }
+    .st-strata i { height: 9px; }
+  </style>
+</head>
 <body>
-  <div id="setup" hidden class="card">
-    <h1>Set up Soros</h1>
-    <p class="muted">Connect this browser to your Soros server to track sites and use Focus sessions and limits.</p>
-    <button class="primary" id="open-setup">Set up</button>
-  </div>
-  <div id="main" hidden>
-    <div class="card">
-      <div class="muted" id="now-label">Now</div>
-      <div class="now" id="now">Nothing running</div>
-      <div class="muted" id="now-detail"></div>
-      <button id="stop" hidden style="margin-top:8px">Stop</button>
+  <div class="st-panel" aria-label="Soros">
+    <div class="st-panel-head">
+      <span id="mark" style="display:flex;color:var(--st-accent-text)"></span>
+      <strong>Soros</strong>
+      <span class="st-chip" id="sync" hidden></span>
+      <span class="st-grow"></span>
+      <button type="button" class="st-iconbtn" id="settings" title="Settings" aria-label="Settings"></button>
     </div>
-    <h2>Focus session</h2>
-    <select id="activity"></select>
-    <div class="durations">
-      <button data-min="25">25 min</button><button data-min="50">50 min</button><button data-min="90">90 min</button>
+
+    <div class="st-panel-body" id="setup" hidden>
+      <div class="so-big">Set up Soros</div>
+      <p class="st-muted">Connect this browser to your Soros server to track sites and use Focus sessions and limits.</p>
+      <button type="button" class="st-btn st-btn-primary" id="open-setup">Set up</button>
     </div>
-    <label class="row muted" style="margin-top:6px"><input type="checkbox" id="block" checked style="width:auto"> Block distractions</label>
-    <div id="error" class="bad"></div>
-    <h2>Limits today</h2>
-    <div id="limits" class="muted">No limits.</div>
-    <footer><span id="last" class="muted"></span><a id="settings">Settings</a></footer>
+
+    <div class="st-panel-body" id="main" hidden>
+      <section id="running" class="so-stack" hidden>
+        <div class="so-stack" style="gap:6px">
+          <span class="st-label" style="padding:0" id="now-label">Now</span>
+          <span class="st-ellipsis so-big" id="now"></span>
+        </div>
+        <div class="so-stack" id="timer-box" style="gap:8px" hidden>
+          <span class="st-timer" id="timer">0:00</span>
+          <span class="st-muted" id="timer-detail"></span>
+        </div>
+        <span class="st-muted" id="now-detail"></span>
+        <div class="st-strata" id="strata" role="img" hidden></div>
+        <div class="so-btns"><button type="button" class="st-btn st-btn-quiet" id="stop">End</button></div>
+      </section>
+
+      <section class="so-stack" id="start">
+        <span class="st-label" style="padding:0" id="start-label">Focus session</span>
+        <select id="activity" class="so-input" aria-label="Activity"></select>
+        <div class="so-btns" id="durations">
+          <button type="button" class="st-btn" data-min="25">25 min</button>
+          <button type="button" class="st-btn" data-min="50">50 min</button>
+          <button type="button" class="st-btn" data-min="90">90 min</button>
+        </div>
+        <label class="so-check"><input type="checkbox" id="block" checked> Block distractions</label>
+        <div id="error" class="so-bad"></div>
+      </section>
+
+      <section class="st-list">
+        <div class="st-label" style="padding:0">Limits today</div>
+        <div id="limits" class="st-muted">No limits.</div>
+      </section>
+    </div>
   </div>
   <script type="module" src="popup.js"></script>
-</body></html>
+</body>
+</html>
