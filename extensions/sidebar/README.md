@@ -1,0 +1,47 @@
+# Strata Sidebar
+
+Strata's vertical tab sidebar, built as a Chromium extension so it can be used
+today in any Chromium browser (Omarchy's Chromium, Chrome, Brave). In a later
+phase Strata hosts the same code as its native sidebar and hides the tab strip.
+
+## Features
+
+- Vertical tabs for the current window, with pinned tabs as an icon row
+- Groups inside groups, with names and colours (click the dot to change colour)
+- Rename any tab (double-click it, or press F2 for the current tab); renamed tabs show in italics
+- Save a group, close it, and reopen it later with its subgroups and tab names
+- Search tabs and groups (Ctrl+F)
+- Compact mode: icons only, for a narrow panel
+- Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
+- Right-click a tab or group (or use ⋯) for every action
+- Groups and tab names survive a browser restart (tabs are re-matched by URL)
+
+Limits as an extension: the side panel's width is set by dragging its edge and
+it can't auto-expand on hover; Chromium's own tab strip stays visible. Both go
+away when the sidebar moves into Strata itself.
+
+## Install
+
+1. Download `strata-sidebar.zip` from the
+   [sidebar-latest release](https://github.com/OliverCastleton/strata/releases/tag/sidebar-latest)
+   and unzip it somewhere permanent.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**
+   and pick the unzipped folder.
+3. Pin the extension and click it, or press **Alt+S**, to open the sidebar.
+
+To update, replace the folder's contents with a newer zip and click the reload
+icon on the extension's card.
+
+## Develop
+
+```sh
+npm ci
+npm run build     # bundles into dist/ (load dist/ unpacked)
+npm run watch     # rebuild on change
+npm test          # model unit tests
+npm run typecheck
+```
+
+`src/model.ts` holds all the logic as pure functions (tested in `test/`).
+`src/background.ts` owns every write to storage; the panel (`src/panel.ts`)
+sends it named operations (`src/ops.ts`), so the two never overwrite each other.

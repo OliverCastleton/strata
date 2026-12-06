@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Strata</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="toolbar">
+    <input id="search" type="search" placeholder="Search tabs  (Ctrl+F)" autocomplete="off">
+    <button id="new-tab" title="New tab">＋</button>
+    <button id="new-group" title="New group (with the current tab)">▤</button>
+    <button id="compact" title="Icons only" aria-pressed="false">◧</button>
+  </header>
+  <main id="list"></main>
+  <div id="flash" role="status"></div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
