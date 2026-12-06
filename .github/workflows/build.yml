@@ -1,0 +1,78 @@
+name: build
+
+# Builds Strata for Windows and Linux and publishes a GitHub release.
+# Runs when the pinned upstream version, the patches or the GN flags change on
+# main, or by hand from the Actions tab. A full build takes many hours.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - upstream/**
+      - patches/**
+      - flags.strata.gn
+      - .github/workflows/build*.yml
+      - .github/actions/**
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  windows:
+    needs: check
+    uses: ./.github/workflows/build-windows.yml
+
+  linux:
+    needs: check
+    uses: ./.github/workflows/build-linux.yml
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-raw
+          pattern: '{chromium,strata-linux-*}'
+          merge-multiple: true
+      - name: Rename assets
+        id: assets
+        run: |
+          set -euo pipefail
+          chromium="$(cat upstream/linux/ungoogled-chromium/chromium_version.txt)"
+          version="${chromium}-r${{ github.run_number }}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir dist
+          for f in dist-raw/*; do
+            name="$(basename "$f")"
+            case "$name" in
+              *_windows_x64.zip)       cp "$f" "dist/strata-${version}-windows-x64.zip" ;;
+              *_installer_x64.exe)     cp "$f" "dist/strata-${version}-windows-x64-installer.exe" ;;
+              *_linux.tar.xz)          cp "$f" "dist/strata-${version}-x86_64-linux.tar.xz" ;;
+              *)                       echo "skipping $name" ;;
+            esac
+          done
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -la dist
+          test -n "$(ls dist/*windows-x64.zip)" && test -n "$(ls dist/*linux.tar.xz)"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.assets.outputs.version }}"
+          gh release create "v$v" dist/* \
+            --target "${{ github.sha }}" \
+            --title "Strata $v" \
+            --notes "Strata $v, built from ungoogled-chromium $(cat upstream/linux/ungoogled-chromium/chromium_version.txt)."
+

@@ -1,0 +1,2 @@
+# Extra GN args appended to the platform flags file by scripts/overlay.py.
+# Strata keeps ungoogled-chromium's defaults for now.

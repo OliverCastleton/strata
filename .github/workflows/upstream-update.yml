@@ -1,0 +1,78 @@
+name: upstream-update
+
+# Daily: if ungoogled-chromium has released a newer Chromium for BOTH Windows
+# and Linux, open a pull request that bumps the upstream submodules and
+# refreshes the test fixtures. Merging it triggers the build workflow.
+# Needs "Allow GitHub Actions to create and approve pull requests" enabled in
+# Settings > Actions > General.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Find latest matching upstream tags
+        id: tags
+        run: |
+          set -euo pipefail
+          latest() { git ls-remote --tags --refs "$1" | sed 's|.*refs/tags/||' | sort -V | tail -1; }
+          win="$(latest https://github.com/ungoogled-software/ungoogled-chromium-windows.git)"
+          lin="$(latest https://github.com/ungoogled-software/ungoogled-chromium-portablelinux.git)"
+          echo "windows=$win linux=$lin"
+          # Tags look like 158.0.8127.107-1.1 (windows) and 158.0.8127.107-1 (linux).
+          if [ "${win%%-*}" != "${lin%%-*}" ]; then
+            echo "Windows and Linux are on different Chromium versions; waiting for both."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          current="$(cat upstream/linux/ungoogled-chromium/chromium_version.txt)"
+          cur_win="$(git -C upstream/windows describe --tags --exact-match 2>/dev/null || true)"
+          cur_lin="$(git -C upstream/linux describe --tags --exact-match 2>/dev/null || true)"
+          if [ "$win" = "$cur_win" ] && [ "$lin" = "$cur_lin" ]; then
+            echo "Already up to date ($current)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          { echo "ready=true"; echo "windows=$win"; echo "linux=$lin"; echo "chromium=${lin%%-*}"; } >> "$GITHUB_OUTPUT"
+      - name: Bump submodules and fixtures
+        if: steps.tags.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          git -C upstream/windows fetch --tags origin && git -C upstream/windows checkout "${{ steps.tags.outputs.windows }}"
+          git -C upstream/linux fetch --tags origin && git -C upstream/linux checkout "${{ steps.tags.outputs.linux }}"
+          git submodule update --init --recursive
+          bash scripts/refresh_fixtures.sh
+          pip install pytest && python -m pytest -q tests || echo "PATCH_FAILURE=1" >> "$GITHUB_ENV"
+      - name: Open pull request
+        if: steps.tags.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${{ steps.tags.outputs.chromium }}"
+          branch="upstream/$v"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            echo "Branch $branch already exists."; exit 0
+          fi
+          git config user.name "strata-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add upstream tests/fixtures
+          git commit -m "Update to Chromium $v"
+          git push origin "$branch"
+          body="Bumps ungoogled-chromium to $v (windows ${{ steps.tags.outputs.windows }}, linux ${{ steps.tags.outputs.linux }})."
+          if [ "${PATCH_FAILURE:-}" = "1" ]; then
+            body="$body
+
+          **A Strata patch no longer applies.** Fix it on this branch before merging."
+          fi
+          gh api repos/${{ github.repository }}/pulls -f title="Update to Chromium $v" -f head="$branch" -f base=main -f body="$body"

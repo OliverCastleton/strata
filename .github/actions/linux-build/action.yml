@@ -1,0 +1,66 @@
+name: Strata Linux build step
+description: >
+  One step of the chained Linux build. Mirrors upstream/linux/.github/actions/build,
+  with paths pointed at upstream/linux instead of the workspace root.
+inputs:
+  prepare-only:
+    description: "If 'true', run only preparation steps."
+    required: false
+    default: "false"
+  final:
+    description: "If 'true', this job is the last and should fail if it runs out of time"
+    required: false
+    default: "false"
+outputs:
+  status:
+    description: "Build status: 'running' if build isn't complete, 'completed' if it is."
+    value: ${{ steps.build.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - name: Apply Strata overlay
+      shell: bash
+      run: python3 scripts/overlay.py linux upstream/linux
+
+    - name: Download Docker image
+      uses: actions/download-artifact@v4
+      with:
+        name: docker-image-${{ env.ARCH }}
+        path: /tmp
+
+    - name: Load Docker image
+      shell: bash
+      run: docker load -i /tmp/chromium-builder.tar
+
+    - name: Download build cache
+      if: ${{ inputs.prepare-only != 'true' }}
+      uses: actions/download-artifact@v4
+      with:
+        name: build-cache-${{ env.ARCH }}
+        path: upstream/linux/.github/cache/
+
+    - name: Import build cache
+      if: ${{ inputs.prepare-only != 'true' }}
+      shell: bash
+      run: bash upstream/linux/.github/scripts/import-cache.sh
+
+    - name: Build
+      id: build
+      shell: bash
+      env:
+        _prepare_only: ${{ inputs.prepare-only }}
+        _use_existing_image: "true"
+        _gha_final: ${{ inputs.final }}
+      run: bash upstream/linux/scripts/docker-build.sh
+
+    - name: Export build cache
+      shell: bash
+      run: bash upstream/linux/.github/scripts/export-cache.sh
+
+    - name: Upload build cache
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-cache-${{ env.ARCH }}
+        path: upstream/linux/.github/cache/build-cache-${{ env.ARCH }}.tar.zst
+        if-no-files-found: error
+        overwrite: true

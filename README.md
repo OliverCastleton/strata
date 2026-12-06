@@ -1,3 +1,62 @@
 # Strata
 
-A fast, Google-free browser built on ungoogled-chromium.
+A fast, Google-free personal browser for Windows 11 and Omarchy (Arch + Hyprland),
+built on [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium).
+macOS and Android come later.
+
+Spec and plan: [Strata browser: spec and plan](https://claude.ai/artifact/FW4mQ1JmikhDXSPXwXAnZ1).
+
+## How it's built
+
+This repo holds no Chromium source. It pins ungoogled-chromium's platform repos as
+submodules and layers Strata's changes on top:
+
+| Path | What it is |
+| --- | --- |
+| `upstream/windows`, `upstream/linux` | ungoogled-chromium-windows and ungoogled-chromium-portablelinux, pinned to the same Chromium version |
+| `patches/series`, `patches/strata/` | Strata's C++ patches, applied after ungoogled-chromium's own |
+| `flags.strata.gn` | Extra GN build args |
+| `scripts/overlay.py` | Copies the patches and flags into a platform repo before a build |
+| `tests/` | Fast checks: every patch applies to pristine copies of the files it touches |
+| `packaging/` | Omarchy PKGBUILD and launcher, Windows update script |
+
+Most Strata features (the tab sidebar, workspaces, the Soros extension) will live in
+web code and bundled extensions, so the C++ patch set stays small.
+
+Phase 0 changes only the name: the browser is called Strata and keeps its data in
+`~/.config/strata` (Linux) and `%LOCALAPPDATA%\Strata` (Windows), separate from any
+Chromium install.
+
+## Automatic builds
+
+- **check** runs on every push and PR in under a minute.
+- **build** runs when `upstream/`, `patches/` or the flags change on `main`, or by hand
+  (Actions > build > Run workflow). It builds Windows and Linux as chains of jobs,
+  because free runners stop a job after 6 hours, and publishes a GitHub release.
+  A full build takes roughly 10 to 20 hours of runner time per platform, which is
+  free on a public repo.
+- **upstream-update** checks daily for a new ungoogled-chromium release on both
+  platforms and opens a PR that bumps the submodules. Merging it starts a build.
+  It needs Settings > Actions > General > "Allow GitHub Actions to create and approve
+  pull requests" turned on.
+
+## Installing
+
+**Omarchy / Arch:** `packaging/arch/install.sh` downloads the latest release and installs
+it with pacman. Run it again to update. Launch with `strata`.
+
+**Windows:** run `packaging/windows/update.ps1`, or download the installer from the
+latest release.
+
+## Building locally
+
+Follow the platform repo's own instructions inside `upstream/windows` or `upstream/linux`,
+after running `python3 scripts/overlay.py <windows|linux> upstream/<platform>`.
+A first build needs about 100 GB of disk and several hours; later builds are incremental.
+
+## Updating a patch
+
+1. Edit the file in a Chromium checkout and regenerate the patch with `git diff`
+   (paths `a/...` and `b/...`), or edit the fixtures in `tests/fixtures/src`.
+2. List new patches in `patches/series`.
+3. Run `python3 scripts/check_patches.py && python3 -m pytest -q tests`.
