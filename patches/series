@@ -1,0 +1,6 @@
+# Strata patches, applied after ungoogled-chromium's own patches and the
+# platform patches. Paths are relative to this directory. Keep this list short:
+# most Strata features live in the WebUI and bundled extensions, not in C++.
+strata/branding/product-name.patch
+strata/branding/linux-user-data-dir.patch
+strata/branding/windows-install-modes.patch

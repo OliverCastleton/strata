@@ -1,0 +1,44 @@
+name: check
+
+# Fast checks (seconds): patch series is consistent, every patch applies to the
+# pristine Chromium files in tests/fixtures, the overlay works on the real
+# upstream repos, and the generated workflows are up to date.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install pytest
+      - run: python scripts/check_patches.py
+      - run: python -m pytest -q tests
+      - name: Both upstreams pin the same Chromium version
+        run: |
+          l="$(cat upstream/linux/ungoogled-chromium/chromium_version.txt)"
+          w="$(cat upstream/windows/ungoogled-chromium/chromium_version.txt)"
+          echo "linux=$l windows=$w"
+          test "$l" = "$w"
+      - name: Fixtures match the pinned Chromium version
+        run: |
+          cp -r tests/fixtures /tmp/fixtures-before
+          bash scripts/refresh_fixtures.sh
+          diff -r /tmp/fixtures-before tests/fixtures || { echo "Run scripts/refresh_fixtures.sh and fix any patch that no longer applies."; exit 1; }
+      - name: Overlay applies to the real upstream repos
+        run: |
+          cp -r upstream/windows /tmp/w && cp -r upstream/linux /tmp/l
+          python scripts/overlay.py windows /tmp/w
+          python scripts/overlay.py linux /tmp/l
+      - name: Generated workflows are up to date
+        run: |
+          python scripts/gen_workflows.py
+          git diff --exit-code .github/workflows

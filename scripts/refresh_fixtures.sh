@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Re-download the pristine Chromium files that Strata patches, at the Chromium
+# version pinned by upstream/linux (both submodules must pin the same version).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="$(cat "$root/upstream/linux/ungoogled-chromium/chromium_version.txt")"
+win_version="$(cat "$root/upstream/windows/ungoogled-chromium/chromium_version.txt")"
+if [ "$version" != "$win_version" ]; then
+  echo "upstream/linux ($version) and upstream/windows ($win_version) pin different Chromium versions" >&2
+  exit 1
+fi
+dest="$root/tests/fixtures/src"
+grep -h '^+++ b/' "$root"/patches/strata/*/*.patch | sed 's|^+++ b/||' | sort -u | while read -r f; do
+  mkdir -p "$dest/$(dirname "$f")"
+  curl -fsSL "https://chromium.googlesource.com/chromium/src/+/refs/tags/$version/$f?format=TEXT" | base64 -d > "$dest/$f"
+  echo "fetched $f"
+done

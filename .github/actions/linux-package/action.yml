@@ -1,0 +1,31 @@
+name: Package Strata for Linux
+description: Build the tar.xz from the finished build tree and upload them as one artifact.
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v3
+
+    - name: Download build cache
+      uses: actions/download-artifact@v4
+      with:
+        name: build-cache-${{ env.ARCH }}
+        path: upstream/linux/.github/cache/
+
+    - name: Import build cache
+      shell: bash
+      run: bash upstream/linux/.github/scripts/import-cache.sh
+
+    - name: Package with Docker
+      shell: bash
+      working-directory: upstream/linux
+      run: bash ./package/docker-package.sh
+
+    - name: Upload Linux packages
+      uses: actions/upload-artifact@v4
+      with:
+        name: strata-linux-${{ env.ARCH }}
+        # The upstream AppImage embeds update info pointing at ungoogled-chromium's
+        # own releases, so Strata only ships the tarball.
+        path: upstream/linux/build/release/*_linux.tar.xz
+        if-no-files-found: error
+        compression-level: 0

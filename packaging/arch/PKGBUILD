@@ -1,0 +1,31 @@
+# Strata for Arch / Omarchy. Installs a prebuilt release tarball.
+# Use ./install.sh, which downloads the latest release and runs makepkg.
+pkgname=strata-browser-bin
+pkgver=0
+pkgrel=1
+pkgdesc="Strata: a fast, Google-free browser built on ungoogled-chromium"
+arch=('x86_64')
+url="https://github.com/OliverCastleton/strata"
+license=('BSD-3-Clause')
+depends=('gtk3' 'nss' 'alsa-lib' 'libxss' 'libcups' 'libxkbcommon' 'mesa' 'ttf-liberation')
+optdepends=('pipewire: WebRTC screen sharing on Wayland'
+            'libva: hardware video decoding')
+provides=('strata-browser')
+options=('!strip' '!debug')
+_tarball="strata-${pkgver//_/-}-x86_64-linux.tar.xz"
+source=("$_tarball" "strata.sh" "strata.desktop")
+noextract=("$_tarball")
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -d "$pkgdir/opt/strata"
+  tar -xJf "$srcdir/$_tarball" -C "$pkgdir/opt/strata" --strip-components=1
+  install -Dm755 "$srcdir/strata.sh" "$pkgdir/usr/bin/strata"
+  install -Dm644 "$srcdir/strata.desktop" "$pkgdir/usr/share/applications/strata.desktop"
+  for size in 24 48 64 128 256; do
+    if [ -f "$pkgdir/opt/strata/product_logo_${size}.png" ]; then
+      install -Dm644 "$pkgdir/opt/strata/product_logo_${size}.png" \
+        "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/strata.png"
+    fi
+  done
+}
