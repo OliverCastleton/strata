@@ -9,6 +9,19 @@ Strata's new tab page, built on the Strata design kit (`design/`):
 - The last three closed tabs or windows, one click to reopen
 - Skin and theme from the gear menu (top right)
 
+## Your own YouTube homepage
+
+Opening youtube.com shows Strata's page (`yt.html`) instead of YouTube's recommendations:
+
+- The newest videos from the channels you follow, newest first, with a "New" badge since your last visit
+- Filter by channel, Shorts hidden by default, a search box that goes to YouTube results
+- Add a channel by link or @handle, or import Google Takeout's `subscriptions.csv`
+- Videos come from YouTube's public channel feeds (`/feeds/videos.xml?channel_id=…`): no Google account,
+  no API key. Feeds are cached for 30 minutes.
+- The redirect is a network rule (`static/rules/youtube-home.json`, bare homepage only) plus a content script
+  for YouTube's in-page navigation (logo, Home). Turn it off in the gear menu, or open
+  `youtube.com/?app=desktop` to reach YouTube's own homepage once.
+
 Everything stays in the browser: top sites and recently closed come from Chromium's own history.
 
 ## Install

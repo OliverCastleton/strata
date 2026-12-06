@@ -10,17 +10,13 @@ cpSync("static", "dist", { recursive: true });
 cpSync("../../design/css", "dist/kit/css", { recursive: true });
 cpSync("../../design/fonts", "dist/kit/fonts", { recursive: true });
 
-const options = {
-  entryPoints: ["src/newtab.ts"],
-  bundle: true,
-  format: "esm",
-  target: "chrome116",
-  outdir: "dist",
-  logLevel: "info",
-};
-if (watch) {
-  const ctx = await esbuild.context(options);
-  await ctx.watch();
-} else {
-  await esbuild.build(options);
+const common = { bundle: true, target: "chrome116", outdir: "dist", logLevel: "info" };
+const builds = [
+  { ...common, entryPoints: ["src/newtab.ts", "src/yt-page.ts", "src/background.ts"], format: "esm" },
+  // Content scripts can't be modules.
+  { ...common, entryPoints: ["src/yt-content.ts"], format: "iife" },
+];
+for (const options of builds) {
+  if (watch) await (await esbuild.context(options)).watch();
+  else await esbuild.build(options);
 }
