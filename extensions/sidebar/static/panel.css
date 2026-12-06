@@ -66,3 +66,7 @@ img.st-fav { background: none; object-fit: contain; }
 .st-menu-gap { flex: none; width: 15px; }
 .st-search:focus-within { border-color: var(--st-focus); box-shadow: 0 0 0 1px var(--st-focus); }
 .st-search input:focus-visible { outline: none; }
+
+/* Asleep (unloaded to save memory): dimmed, reloads when opened. */
+.st-tab.is-asleep:not(.is-active) .st-fav, .st-rail-item.is-asleep .st-fav, .st-pin.is-asleep .st-fav { opacity: 0.45; filter: grayscale(1); }
+.st-tab.is-asleep:not(.is-active) .st-tab-title { color: var(--st-text-3); font-style: italic; }

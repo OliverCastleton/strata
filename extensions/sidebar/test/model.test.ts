@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  replaceTab,
   assignTab,
   buildTree,
   countSavedTabs,
@@ -227,5 +228,14 @@ describe("applyOps", () => {
     expect(Object.keys(s.groups)).toEqual(["b"]);
     expect(s.groups.b.parentId).toBeNull();
     expect(s.tabs["1"].groupId).toBe("b");
+  });
+});
+
+describe("sleeping tabs", () => {
+  it("keeps a tab's group and title when it gets a new id", () => {
+    const s0 = { ...emptyState(), tabs: { "5": { groupId: "g1", customTitle: "Inbox", url: "https://mail.x" } } };
+    const s1 = replaceTab(s0, 5, 77);
+    expect(s1.tabs).toEqual({ "77": { groupId: "g1", customTitle: "Inbox", url: "https://mail.x" } });
+    expect(replaceTab(s1, 1, 2)).toBe(s1);
   });
 });

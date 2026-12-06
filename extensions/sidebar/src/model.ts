@@ -72,6 +72,8 @@ export interface TabInfo {
   pinned?: boolean;
   audible?: boolean;
   muted?: boolean;
+  /** Asleep: unloaded to save memory, reloads when opened. */
+  discarded?: boolean;
 }
 
 export function emptyState(): State {
@@ -269,6 +271,16 @@ export function forgetTab(state: State, tabId: number): State {
   if (!state.tabs[key(tabId)]) return state;
   const s = clone(state);
   delete s.tabs[key(tabId)];
+  return s;
+}
+
+/** A tab got a new id (Chromium does this when a tab is put to sleep): keep its group and title. */
+export function replaceTab(state: State, oldId: number, newId: number): State {
+  const m = state.tabs[key(oldId)];
+  if (!m || oldId === newId) return state;
+  const s = clone(state);
+  delete s.tabs[key(oldId)];
+  s.tabs[key(newId)] = m;
   return s;
 }
 

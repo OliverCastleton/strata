@@ -1,9 +1,10 @@
 // Background service worker: opens the side panel from the toolbar button and
 // keeps the stored model in step with the browser's tabs.
 
-import { forgetTab, noteUrl, pruneClosed, reconcile, tabChangedWindow } from "./model";
+import { forgetTab, noteUrl, pruneClosed, reconcile, replaceTab, tabChangedWindow } from "./model";
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
 import { allTabs, update } from "./store";
+import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
@@ -22,6 +23,11 @@ chrome.tabs.onRemoved.addListener((tabId, info) => {
   // them so they can be matched again at the next start.
   if (info.isWindowClosing) return;
   void update((s) => forgetTab(s, tabId));
+});
+
+// Sleeping a tab can give it a new id; its group, title and sleep clock move with it.
+chrome.tabs.onReplaced.addListener((added, removed) => {
+  void update((s) => replaceTab(s, removed, added));
 });
 
 chrome.tabs.onUpdated.addListener((tabId, change) => {
@@ -52,3 +58,22 @@ chrome.runtime.onMessage.addListener((msg: MutateMessage, _sender, sendResponse)
   );
   return true; // respond asynchronously
 });
+
+// ---------------------------------------------------------------- tab sleep
+
+
+async function sleepTick(): Promise<void> {
+  const prefs = normalizeSleep((await chrome.storage.local.get(SLEEP_KEY))[SLEEP_KEY]);
+  const tabs = await chrome.tabs.query({});
+  const list = tabs.filter((t) => t.id !== undefined).map((t) => ({ id: t.id!, url: t.url ?? "", active: t.active, pinned: t.pinned, audible: t.audible, discarded: t.discarded }));
+  const seen = trackSeen(((await chrome.storage.session.get(SEEN_KEY))[SEEN_KEY] as Record<string, number>) ?? {}, list, Date.now());
+  await chrome.storage.session.set({ [SEEN_KEY]: seen });
+  for (const id of dueForSleep(list, seen, Date.now(), prefs)) await chrome.tabs.discard(id).catch(() => {});
+}
+
+chrome.alarms.create("sleep", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "sleep") void sleepTick();
+});
+// A tab you leave starts its clock from now, not from the last minute tick.
+chrome.tabs.onActivated.addListener(() => void sleepTick());
