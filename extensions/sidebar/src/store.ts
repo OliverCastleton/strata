@@ -53,6 +53,7 @@ export function toTabInfo(t: chrome.tabs.Tab): import("./model").TabInfo | null 
     active: t.active,
     pinned: t.pinned,
     audible: t.audible,
+    muted: t.mutedInfo?.muted,
   };
 }
 

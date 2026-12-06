@@ -185,6 +185,7 @@ async function guard(tab: chrome.tabs.Tab): Promise<void> {
   if (d.kind === "focus") {
     q.set("kind", "focus");
     q.set("activity", d.activity);
+    q.set("since", String(d.since));
     q.set("until", String(d.until));
   } else {
     q.set("kind", "limit");

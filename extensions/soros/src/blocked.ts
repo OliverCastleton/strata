@@ -1,5 +1,9 @@
 import { dur } from "./policy";
 import { ask } from "./messages";
+import { clock, strata, type Layer } from "./view";
+import { applyKit, h, layersMark } from "../../shared/ui";
+
+void applyKit();
 
 const q = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -13,11 +17,25 @@ function goBack(): void {
   });
 }
 $("back").addEventListener("click", goBack);
+$("mark").append(layersMark(40));
+
+function drawStrata(layers: Layer[], label: string): void {
+  const box = $("strata");
+  box.hidden = false;
+  box.setAttribute("aria-label", label);
+  box.replaceChildren(
+    ...layers.map((l) => {
+      const i = h("i", { className: l.state === "done" ? "is-done" : l.state === "now" ? "is-now" : "" });
+      if (l.p !== undefined) i.style.setProperty("--p", `${l.p}%`);
+      return i;
+    }),
+  );
+}
 
 if (q.get("kind") === "focus") {
   const until = Number(q.get("until"));
+  const since = Number(q.get("since")) || until - 25 * 60_000;
   document.title = `Focus: ${q.get("activity")}`;
-  $("emoji").textContent = "🎯";
   $("title").textContent = `${name} can wait`;
   $("why").textContent = `You're in a Focus session for ${q.get("activity")}.`;
   const timer = $("timer");
@@ -29,9 +47,8 @@ if (q.get("kind") === "focus") {
       if (back) location.replace(back);
       return;
     }
-    const m = Math.floor(left / 60000);
-    const s = Math.floor((left % 60000) / 1000);
-    timer.textContent = `${m}:${String(s).padStart(2, "0")}`;
+    timer.textContent = clock(left);
+    drawStrata(strata(until - since, Date.now() - since), `${clock(left)} left of the session`);
   };
   tick();
   setInterval(tick, 1000);
@@ -40,13 +57,16 @@ if (q.get("kind") === "focus") {
   const used = Number(q.get("used"));
   const win = q.get("window");
   document.title = `${name}: limit reached`;
-  $("emoji").textContent = "⏳";
   $("title").textContent = minutes === 0 ? `No ${name} now` : `${name} is done for today`;
   $("why").textContent =
     minutes === 0
       ? `Your limit says no ${name}${win ? ` between ${win}` : ""}.`
       : `You've used ${dur(used)} of your ${dur(minutes)}${win ? ` (${win})` : ""}.`;
   $("more").hidden = false;
+  if (minutes > 0) {
+    const n = Math.min(12, Math.max(4, Math.round(minutes / 10)));
+    drawStrata(strata(n * 5 * 60_000, Math.min(used, minutes) / minutes * n * 5 * 60_000), `${dur(used)} of ${dur(minutes)} used`);
+  }
   let chosen = 5;
   document.querySelectorAll<HTMLButtonElement>("#more-form button").forEach((b) =>
     b.addEventListener("click", () => (chosen = Number(b.dataset.min))),

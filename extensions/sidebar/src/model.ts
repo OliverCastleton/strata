@@ -71,6 +71,7 @@ export interface TabInfo {
   active?: boolean;
   pinned?: boolean;
   audible?: boolean;
+  muted?: boolean;
 }
 
 export function emptyState(): State {
@@ -142,6 +143,13 @@ export function cycleGroupColor(state: State, id: GroupId): State {
   const s = clone(state);
   const g = s.groups[id];
   if (g) g.color = COLORS[(COLORS.indexOf(g.color) + 1) % COLORS.length];
+  return s;
+}
+
+export function setGroupColor(state: State, id: GroupId, color: Color): State {
+  const s = clone(state);
+  const g = s.groups[id];
+  if (g && COLORS.includes(color)) g.color = color;
   return s;
 }
 

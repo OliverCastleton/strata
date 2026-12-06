@@ -6,10 +6,14 @@ on:
   push:
     paths:
       - extensions/soros/**
+      - extensions/shared/**
+      - design/**
       - .github/workflows/soros-extension.yml
   pull_request:
     paths:
       - extensions/soros/**
+      - extensions/shared/**
+      - design/**
   workflow_dispatch:
 
 permissions:

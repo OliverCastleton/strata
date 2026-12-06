@@ -6,10 +6,14 @@ on:
   push:
     paths:
       - extensions/sidebar/**
+      - extensions/shared/**
+      - design/**
       - .github/workflows/sidebar.yml
   pull_request:
     paths:
       - extensions/sidebar/**
+      - extensions/shared/**
+      - design/**
   workflow_dispatch:
 
 permissions:

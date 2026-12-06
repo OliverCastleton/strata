@@ -1,22 +1,50 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Soros for Strata</title>
-<link rel="stylesheet" href="common.css">
-<style> body { max-width: 520px; margin: 32px auto; padding: 0 16px; } label { display: block; margin-top: 12px; }
-  .check { display: flex; gap: 8px; align-items: center; } .check input { width: auto; } form button { margin-top: 16px; } code { font-size: 12px; }</style>
-</head><body>
-  <h1>Soros for Strata</h1>
-  <p class="muted">Sends which site is in front (only the site, like youtube.com, never the address) to your own Soros
-    server for Soros Time, and blocks sites during Focus sessions and when a limit is used up.</p>
-  <form id="f">
-    <label>Soros address <input id="server" placeholder="https://soros.example.ts.net" required></label>
-    <label>Token <input id="token" type="password" required></label>
-    <p class="muted">Create one on the server with
-      <code>soros token create strata --scopes time:usage,time:read,time:write</code>.
-      time:write is only needed to start Focus sessions from the browser.</p>
-    <label>Name for this browser <input id="device" placeholder="Strata on my laptop"></label>
-    <label class="check"><input type="checkbox" id="enabled" checked> Track sites</label>
-    <label class="check"><input type="checkbox" id="blocking" checked> Block sites for Focus sessions and limits</label>
-    <button class="primary" type="submit">Save</button>
-  </form>
-  <p id="status"></p>
-<script type="module" src="options.js"></script></body></html>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Soros for Strata</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="soros.css">
+  <style>
+    body { background: var(--st-page); min-height: 100vh; }
+    main { max-width: 520px; margin: 0 auto; padding: 48px 20px; display: flex; flex-direction: column; gap: var(--st-space-7); }
+    header { display: flex; align-items: center; gap: var(--st-space-4); }
+    header h1 { font-size: var(--st-fs-xl); }
+    #mark { color: var(--st-accent-text); display: flex; }
+    form, .card { display: flex; flex-direction: column; gap: var(--st-space-5); padding: var(--st-space-6); background: var(--st-surface); border: var(--st-border-w) solid var(--st-border); border-radius: var(--st-radius-md); }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--st-space-4); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span id="mark"></span><h1>Soros for Strata</h1></header>
+    <p class="st-muted">Sends which site is in front (only the site, like youtube.com, never the address) to your own Soros
+      server for Soros Time, and blocks sites during Focus sessions and when a limit is used up.</p>
+    <form id="f">
+      <div class="st-label" style="padding:0">Connection</div>
+      <label class="so-field"><span>Soros address</span><input id="server" class="so-input" placeholder="https://soros.example.ts.net" required></label>
+      <label class="so-field"><span>Token</span><input id="token" class="so-input" type="password" required></label>
+      <p class="so-hint">Create one on the server with
+        <code>soros token create strata --scopes time:usage,time:read,time:write</code>.
+        time:write is only needed to start Focus sessions from the browser.</p>
+      <label class="so-field"><span>Name for this browser</span><input id="device" class="so-input" placeholder="Strata on my laptop"></label>
+      <div>
+        <label class="so-check"><input type="checkbox" id="enabled" checked> Track sites</label>
+        <label class="so-check"><input type="checkbox" id="blocking" checked> Block sites for Focus sessions and limits</label>
+      </div>
+      <div><button class="st-btn st-btn-primary" type="submit">Save</button></div>
+      <p id="status"></p>
+    </form>
+    <div class="card">
+      <div class="st-label" style="padding:0">Look</div>
+      <div class="two">
+        <label class="so-field"><span>Skin</span><select id="skin" class="so-input"></select></label>
+        <label class="so-field"><span>Theme</span><select id="theme" class="so-input"></select></label>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
