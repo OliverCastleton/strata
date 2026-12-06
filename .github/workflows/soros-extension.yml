@@ -1,0 +1,53 @@
+name: soros-extension
+
+# Test and build the Soros extension. On main, publish the zip to the
+# "soros-extension-latest" release so it can be installed without Node.
+on:
+  push:
+    paths:
+      - extensions/soros/**
+      - .github/workflows/soros-extension.yml
+  pull_request:
+    paths:
+      - extensions/soros/**
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  soros-extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extensions/soros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extensions/soros/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Zip
+        run: cd dist && zip -qr ../soros-for-strata.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soros-for-strata
+          path: extensions/soros/soros-for-strata.zip
+      - name: Publish soros-extension-latest release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./static/manifest.json').version")"
+          notes="Soros for Strata $version (built from ${GITHUB_SHA::7}). Set-up steps: extensions/soros/README.md"
+          if gh release view soros-extension-latest >/dev/null 2>&1; then
+            gh release upload soros-extension-latest soros-for-strata.zip --clobber
+            gh release edit soros-extension-latest --notes "$notes"
+          else
+            gh release create soros-extension-latest soros-for-strata.zip --title "Soros for Strata" --notes "$notes" --prerelease
+          fi
