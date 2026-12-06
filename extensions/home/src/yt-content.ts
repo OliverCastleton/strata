@@ -1,11 +1,14 @@
 // Runs on youtube.com.
 // 1. The network rule (rules/youtube-home.json) catches the homepage when it is
 //    loaded; this catches YouTube's in-page navigation to it (logo, Home).
-// 2. In the listen bar's player tab, it reports what's playing and obeys
+// 2. Distraction-free switches (unhook.ts): marks <html> for static/unhook.css,
+//    opens Shorts in the normal player and keeps autoplay off.
+// 3. In the listen bar's player tab, it reports what's playing and obeys
 //    play/pause/next/previous/seek from Strata's YouTube page.
 
 import { YT_KEY, isYouTubeHome, normalizeYt } from "./yt";
 import type { NowPlaying, ToBackground, ToPlayer } from "./player";
+import { UNHOOK_KEY, hideTokens, normalizeUnhook, shortsRedirect, type Unhook } from "./unhook";
 
 const page = chrome.runtime.getURL("yt.html");
 
@@ -84,5 +87,52 @@ async function player(): Promise<void> {
   });
 }
 
+// ---------------------------------------------------------------- distraction-free
+
+let unhook: Unhook = normalizeUnhook(undefined);
+
+function applyUnhook(): void {
+  const tokens = hideTokens(unhook);
+  if (tokens) document.documentElement.dataset.strataHide = tokens;
+  else delete document.documentElement.dataset.strataHide;
+  const to = shortsRedirect(location.href, unhook);
+  if (to) location.replace(to);
+}
+
+function autoplayOff(): void {
+  if (!unhook.on || !unhook.hide.autoplay) return;
+  const t = document.querySelector<HTMLElement>('.ytp-autonav-toggle-button[aria-checked="true"]');
+  if (t) t.click();
+}
+
+async function distractionFree(): Promise<void> {
+  unhook = normalizeUnhook((await chrome.storage.local.get(UNHOOK_KEY))[UNHOOK_KEY]);
+  applyUnhook();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[UNHOOK_KEY]) {
+      unhook = normalizeUnhook(changes[UNHOOK_KEY].newValue);
+      applyUnhook();
+      autoplayOff();
+    }
+  });
+  document.addEventListener("yt-navigate-finish", applyUnhook);
+  // A click on a Shorts link goes straight to the normal player.
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a");
+      const to = a && shortsRedirect(new URL(a.getAttribute("href") ?? "", location.href).href, unhook);
+      if (!to) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      location.assign(to);
+    },
+    true,
+  );
+  setInterval(autoplayOff, 2000);
+}
+
 void redirect();
+void distractionFree();
 void player();

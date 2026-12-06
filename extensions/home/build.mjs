@@ -12,7 +12,7 @@ cpSync("../../design/fonts", "dist/kit/fonts", { recursive: true });
 
 const common = { bundle: true, target: "chrome116", outdir: "dist", logLevel: "info" };
 const builds = [
-  { ...common, entryPoints: ["src/newtab.ts", "src/yt-page.ts", "src/background.ts"], format: "esm" },
+  { ...common, entryPoints: ["src/newtab.ts", "src/yt-page.ts", "src/background.ts", "src/unhook-popup.ts"], format: "esm" },
   // Content scripts can't be modules.
   { ...common, entryPoints: ["src/yt-content.ts", "src/yt-bg.ts"], format: "iife" },
 ];

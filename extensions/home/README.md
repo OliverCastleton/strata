@@ -27,6 +27,9 @@ Opening youtube.com shows Strata's page (`yt.html`) instead of YouTube's recomme
   Inside a YouTube playlist (Watch later, your playlists) YouTube moves through it; elsewhere Strata does.
 - **Background play** (on by default, gear menu): YouTube keeps playing when its tab is hidden or the window is
   minimised, and "Video paused. Continue watching?" is answered for you. Media keys work as usual.
+- **Distraction-free YouTube** (toolbar button): switches that hide recommended videos, end screens, Shorts and
+  extras in search results (on by default), plus comments, live chat, the left sidebar, the notifications bell and
+  the description (off by default). It also turns autoplay off, opens Shorts in the normal player, and has a master switch.
 - Videos come from YouTube's public channel feeds (`/feeds/videos.xml?channel_id=…`): no Google account,
   no API key. Feeds are cached for 30 minutes.
 - The redirect is a network rule (`static/rules/youtube-home.json`, bare homepage only) plus a content script

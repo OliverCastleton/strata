@@ -1,0 +1,47 @@
+/* Distraction-free YouTube, driven by <html data-strata-hide="…"> (see src/unhook.ts). */
+html[data-strata-hide~="related"] #secondary #related,
+html[data-strata-hide~="related"] ytd-watch-next-secondary-results-renderer,
+html[data-strata-hide~="related"] ytm-item-section-renderer[section-identifier="related-items"] { display: none !important; }
+
+html[data-strata-hide~="endscreen"] .ytp-ce-element,
+html[data-strata-hide~="endscreen"] .ytp-endscreen-content,
+html[data-strata-hide~="endscreen"] .ytp-fullscreen-grid,
+html[data-strata-hide~="endscreen"] .ytp-autonav-endscreen-countdown-overlay,
+html[data-strata-hide~="endscreen"] .videowall-endscreen,
+html[data-strata-hide~="endscreen"] .ytp-pause-overlay { display: none !important; }
+
+html[data-strata-hide~="shorts"] ytd-reel-shelf-renderer,
+html[data-strata-hide~="shorts"] ytd-rich-shelf-renderer[is-shorts],
+html[data-strata-hide~="shorts"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html[data-strata-hide~="shorts"] grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+html[data-strata-hide~="shorts"] ytd-item-section-renderer:has(> #contents > grid-shelf-view-model ytm-shorts-lockup-view-model),
+html[data-strata-hide~="shorts"] ytd-video-renderer:has(a[href^="/shorts/"]),
+html[data-strata-hide~="shorts"] ytd-grid-video-renderer:has(a[href^="/shorts/"]),
+html[data-strata-hide~="shorts"] ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+html[data-strata-hide~="shorts"] ytd-guide-entry-renderer:has(a[title="Shorts"]),
+html[data-strata-hide~="shorts"] ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+html[data-strata-hide~="shorts"] yt-tab-shape[tab-title="Shorts"],
+html[data-strata-hide~="shorts"] yt-chip-cloud-chip-renderer:has([title="Shorts"]) { display: none !important; }
+
+html[data-strata-hide~="searchExtras"] ytd-search ytd-shelf-renderer,
+html[data-strata-hide~="searchExtras"] ytd-search ytd-horizontal-card-list-renderer,
+html[data-strata-hide~="searchExtras"] ytd-search ytd-reel-shelf-renderer,
+html[data-strata-hide~="searchExtras"] ytd-search grid-shelf-view-model { display: none !important; }
+
+html[data-strata-hide~="comments"] ytd-comments#comments,
+html[data-strata-hide~="comments"] ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"],
+html[data-strata-hide~="comments"] ytm-comments-entry-point-header-renderer { display: none !important; }
+
+html[data-strata-hide~="chat"] #chat,
+html[data-strata-hide~="chat"] #chat-container,
+html[data-strata-hide~="chat"] ytd-live-chat-frame { display: none !important; }
+
+html[data-strata-hide~="guide"] #guide,
+html[data-strata-hide~="guide"] ytd-mini-guide-renderer,
+html[data-strata-hide~="guide"] #guide-button { display: none !important; }
+html[data-strata-hide~="guide"] ytd-page-manager { margin-left: 0 !important; }
+
+html[data-strata-hide~="notifications"] ytd-notification-topbar-button-renderer { display: none !important; }
+
+html[data-strata-hide~="description"] ytd-watch-metadata #description,
+html[data-strata-hide~="description"] #description-inner { display: none !important; }

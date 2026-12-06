@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Strata Home",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Strata's new tab page and your own YouTube homepage: clock, private search, top sites, recently closed tabs, and the latest videos from channels you follow.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -41,7 +41,10 @@
       "js": [
         "yt-content.js"
       ],
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "css": [
+        "unhook.css"
+      ]
     }
   ],
   "web_accessible_resources": [
@@ -60,6 +63,16 @@
     "32": "icons/32.png",
     "48": "icons/48.png",
     "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Distraction-free YouTube",
+    "default_popup": "unhook.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwzRssrWvCFYrOjp/mmU4taWLfRuGznprd+VEAUNMzVVway2XPm0augzkvWEeGLa29JxNAvFCzXaEZaykUwGfvTNs386MwW0LjgAcQp053lqmmiXGyRivBsf+NxNNkdH4T5hfyI0jcKrR/nNPVEXYGy3siq5wCTDvhd5cmgisjtqbNjHVXN08+h5RqhGE1q3shwZmQCt7gqm1uy+pLeKJm8BjMHjkJjDPOYrtAWKFsCcCkJO0WEP/vFzuIDnwzJjdti04/WDTdDWjslaCIYIPrPDW5kkRZve++SCokgb/f5X9v+Jvvd5Azx7B+W24p5S6MS0MgPSLMxhZYmi8XKnKMwIDAQAB"
 }
