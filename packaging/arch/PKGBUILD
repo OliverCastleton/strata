@@ -13,19 +13,30 @@ optdepends=('pipewire: WebRTC screen sharing on Wayland'
 provides=('strata-browser')
 options=('!strip' '!debug')
 _tarball="strata-${pkgver//_/-}-x86_64-linux.tar.xz"
-source=("$_tarball" "strata.sh" "strata.desktop")
-noextract=("$_tarball")
-sha256sums=('SKIP' 'SKIP' 'SKIP')
+source=("$_tarball" "strata-extensions.zip" "strata.sh" "strata.desktop")
+noextract=("$_tarball" "strata-extensions.zip")
+makedepends=('unzip')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -d "$pkgdir/opt/strata"
   tar -xJf "$srcdir/$_tarball" -C "$pkgdir/opt/strata" --strip-components=1
+  # Bundled extensions (Sidebar, Home, Soros for Strata, uBlock Origin Lite), loaded by the launcher.
+  install -d "$pkgdir/opt/strata/extensions"
+  unzip -q "$srcdir/strata-extensions.zip" -d "$pkgdir/opt/strata/extensions"
   install -Dm755 "$srcdir/strata.sh" "$pkgdir/usr/bin/strata"
   install -Dm644 "$srcdir/strata.desktop" "$pkgdir/usr/share/applications/strata.desktop"
-  for size in 24 48 64 128 256; do
-    if [ -f "$pkgdir/opt/strata/product_logo_${size}.png" ]; then
+  # Strata icons from the extensions bundle (fall back to Chromium's if missing).
+  local icons="$pkgdir/opt/strata/extensions/icons"
+  for size in 16 24 32 48 64 128 256 512; do
+    if [ -f "$icons/strata-${size}.png" ]; then
+      install -Dm644 "$icons/strata-${size}.png" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/strata.png"
+    elif [ -f "$pkgdir/opt/strata/product_logo_${size}.png" ]; then
       install -Dm644 "$pkgdir/opt/strata/product_logo_${size}.png" \
         "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/strata.png"
     fi
   done
+  if [ -f "$icons/strata-512.svg" ]; then
+    install -Dm644 "$icons/strata-512.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/strata.svg"
+  fi
 }

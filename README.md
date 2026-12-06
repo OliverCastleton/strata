@@ -43,11 +43,28 @@ Chromium install.
 
 ## Installing
 
-**Omarchy / Arch:** `packaging/arch/install.sh` downloads the latest release and installs
-it with pacman. Run it again to update. Launch with `strata`.
+**Omarchy / Arch:** `packaging/arch/install.sh` downloads the latest release and the bundled
+extensions and installs them with pacman. Run it again to update. Launch with `strata`.
 
-**Windows:** run `packaging/windows/update.ps1`, or download the installer from the
-latest release.
+**Windows:** run `packaging/windows/update.ps1` (add `-ExtensionsOnly` to update just the
+extensions). The installer from the release alone gives the browser without the extensions.
+
+### Bundled extensions
+
+Strata ships with Strata Sidebar, Strata Home (new tab page), Soros for Strata and
+uBlock Origin Lite. `.github/workflows/extensions.yml` builds them (`scripts/bundle_extensions.sh`,
+uBlock Origin Lite from its official releases) into `strata-extensions.zip` on the
+`extensions-latest` release, weekly and whenever an extension changes, so they update without a
+browser rebuild. The launcher (`strata` on Linux; the shortcuts and link handlers that
+`update.ps1` sets up on Windows) starts Strata with `--load-extension` for each of them.
+Their IDs are fixed by the `key` in each manifest, so settings survive updates:
+
+| Extension | ID |
+|---|---|
+| Strata Sidebar | `dbfeglhhacjlleaobblehlgidplpjdfg` |
+| Strata Home | `hbmmfcklpgpdbfknjhgileofcmefanhp` |
+| Soros for Strata | `hecgimlechlkknoemokhdjidaajaddia` |
+| uBlock Origin Lite | `kkelecmkfjnphbclbpekkhnndgidcakg` (same as the Web Store) |
 
 ## Building locally
 
