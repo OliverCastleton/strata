@@ -1,0 +1,99 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f8; --fg: #1d1d20; --muted: #6b6b75; --hover: rgba(0,0,0,.06);
+  --active: rgba(0,0,0,.10); --line: rgba(0,0,0,.08); --accent: #3b6ef5;
+  --row: 30px; --indent: 14px; --radius: 7px;
+  --grey: #8a8f98; --blue: #3b82f6; --red: #ef4444; --yellow: #eab308; --green: #22c55e;
+  --pink: #ec4899; --purple: #a855f7; --cyan: #06b6d4; --orange: #f97316;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1b1b1f; --fg: #e8e8ec; --muted: #9a9aa5; --hover: rgba(255,255,255,.06);
+          --active: rgba(255,255,255,.11); --line: rgba(255,255,255,.08); }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.3 system-ui, sans-serif;
+       display: flex; flex-direction: column; overflow: hidden; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+.toolbar { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+#search { flex: 1; min-width: 0; padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--line);
+          background: var(--hover); color: inherit; outline: none; }
+#search:focus { border-color: var(--accent); }
+.toolbar button { width: 28px; border-radius: var(--radius); color: var(--muted); font-size: 15px; }
+.toolbar button:hover, .toolbar button[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
+
+#list { flex: 1; overflow-y: auto; padding: 6px 6px 24px; }
+
+.pinned { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; margin-bottom: 6px; }
+.pin { height: 32px; border-radius: var(--radius); background: var(--hover); display: grid; place-items: center; }
+.pin.active { background: var(--active); box-shadow: inset 0 0 0 1px var(--accent); }
+.pin img { width: 16px; height: 16px; }
+
+.tab, .group-header, .saved-row {
+  height: var(--row); display: flex; align-items: center; gap: 7px; border-radius: var(--radius);
+  padding: 0 6px 0 calc(6px + var(--depth, 0) * var(--indent)); cursor: default; position: relative;
+}
+.tab:hover, .group-header:hover, .saved-row:hover { background: var(--hover); }
+.tab.active { background: var(--active); font-weight: 500; }
+.tab .icon { width: 16px; height: 16px; flex: none; }
+.title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab.renamed .title { font-style: italic; }
+.audible { color: var(--muted); }
+.close, .more { visibility: hidden; width: 20px; height: 20px; border-radius: 5px; color: var(--muted); flex: none; line-height: 1; }
+.tab:hover .close, .saved-row:hover .close, .group-header:hover .more { visibility: visible; }
+.close:hover, .more:hover { background: var(--active); color: var(--fg); }
+
+.group { --c: var(--grey); }
+.group-header { font-weight: 600; }
+.chevron { width: 10px; color: var(--muted); font-size: 10px; flex: none; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; cursor: pointer; }
+.count { color: var(--muted); font-size: 11px; font-weight: 400; }
+.children { position: relative; }
+.children::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px;
+                    left: calc(10px + var(--depth, 0) * var(--indent)); background: var(--c); opacity: .5; }
+.group > .group-header + .children { --depth: inherit; }
+.color-grey { --c: var(--grey); } .color-blue { --c: var(--blue); } .color-red { --c: var(--red); }
+.color-yellow { --c: var(--yellow); } .color-green { --c: var(--green); } .color-pink { --c: var(--pink); }
+.color-purple { --c: var(--purple); } .color-cyan { --c: var(--cyan); } .color-orange { --c: var(--orange); }
+
+.inline-edit { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--bg);
+               border: 1px solid var(--accent); border-radius: 5px; padding: 2px 5px; outline: none; }
+
+.dragging { opacity: .4; }
+.drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
+.drop-root { margin: 6px 0; padding: 6px; text-align: center; color: var(--muted); font-size: 11px;
+             border: 1px dashed transparent; border-radius: var(--radius); }
+.drop-root.drop-target, body:has(.dragging) .drop-root { border-color: var(--line); }
+
+.saved { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.saved-header { width: 100%; text-align: left; padding: 4px 6px; color: var(--muted); font-size: 12px; border-radius: var(--radius); }
+.saved-header:hover { background: var(--hover); }
+.saved-row { --depth: 0; cursor: pointer; }
+.empty { color: var(--muted); padding: 8px; font-size: 12px; }
+
+.menu { position: fixed; z-index: 10; min-width: 170px; max-width: 260px; max-height: 70vh; overflow-y: auto;
+        background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 4px;
+        box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.menu-item { display: block; width: 100%; text-align: left; padding: 6px 9px; border-radius: 6px;
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-item:hover { background: var(--hover); }
+.menu-item.danger { color: var(--red); }
+
+#flash { position: fixed; left: 50%; bottom: 12px; transform: translate(-50%, 20px); opacity: 0;
+         background: var(--fg); color: var(--bg); padding: 6px 12px; border-radius: 999px; font-size: 12px;
+         transition: .2s; pointer-events: none; }
+#flash.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Compact: icons only. Groups become a coloured bar; hover a row for its title. */
+body.compact .toolbar { flex-direction: column; padding: 6px 4px; }
+body.compact #search { display: none; }
+body.compact .toolbar button { width: 100%; height: 26px; }
+body.compact #list { padding: 4px; }
+body.compact .tab, body.compact .group-header { padding: 0; justify-content: center; gap: 0; }
+body.compact .title, body.compact .count, body.compact .close, body.compact .more,
+body.compact .chevron, body.compact .audible, body.compact .drop-root, body.compact .saved { display: none; }
+body.compact .group-header { height: 10px; }
+body.compact .group-header .dot { width: 70%; height: 4px; border-radius: 2px; }
+body.compact .children::before { left: 1px; }
+body.compact .pinned { grid-template-columns: 1fr; }

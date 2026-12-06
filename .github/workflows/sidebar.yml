@@ -1,0 +1,53 @@
+name: sidebar
+
+# Test and build the sidebar extension. On main, publish the zip to the
+# "sidebar-latest" release so it can be installed without Node.
+on:
+  push:
+    paths:
+      - extensions/sidebar/**
+      - .github/workflows/sidebar.yml
+  pull_request:
+    paths:
+      - extensions/sidebar/**
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sidebar:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extensions/sidebar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extensions/sidebar/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Zip
+        run: cd dist && zip -qr ../strata-sidebar.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-sidebar
+          path: extensions/sidebar/strata-sidebar.zip
+      - name: Publish sidebar-latest release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./static/manifest.json').version")"
+          notes="Strata Sidebar $version (built from ${GITHUB_SHA::7}). Install steps: extensions/sidebar/README.md"
+          if gh release view sidebar-latest >/dev/null 2>&1; then
+            gh release upload sidebar-latest strata-sidebar.zip --clobber
+            gh release edit sidebar-latest --notes "$notes"
+          else
+            gh release create sidebar-latest strata-sidebar.zip --title "Strata Sidebar" --notes "$notes" --prerelease
+          fi

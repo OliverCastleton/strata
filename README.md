@@ -19,6 +19,7 @@ submodules and layers Strata's changes on top:
 | `scripts/overlay.py` | Copies the patches and flags into a platform repo before a build |
 | `tests/` | Fast checks: every patch applies to pristine copies of the files it touches |
 | `packaging/` | Omarchy PKGBUILD and launcher, Windows update script |
+| `extensions/sidebar/` | The vertical tab sidebar (nested groups, renamed tabs, saved groups), usable today as a Chromium extension |
 
 Most Strata features (the tab sidebar, workspaces, the Soros extension) will live in
 web code and bundled extensions, so the C++ patch set stays small.
