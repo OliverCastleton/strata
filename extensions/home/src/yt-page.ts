@@ -1,21 +1,32 @@
-// Strata's own YouTube homepage: the newest videos from the channels you follow,
-// read from YouTube's public feeds. youtube.com's homepage redirects here
-// (rules/youtube-home.json + yt-content.ts); turn that off in the gear menu.
+// Strata's own YouTube homepage. The landing view is just a search bar; your
+// categories (Tech, Engineering, Startups, Training, Formula 1, Travel, Vlogs
+// and any you add) are below it, and each opens the newest videos from the
+// channels sorted into it. Videos come from YouTube's public channel feeds.
+// youtube.com's homepage redirects here (rules/youtube-home.json + yt-content.ts).
 
 import {
+  ALL,
   CACHE_KEY,
+  UNSORTED,
   YT_KEY,
+  addCategory,
   addChannels,
   ago,
   channelFromPage,
+  channelsIn,
   feedUrl,
   latest,
+  moveCategory,
   normalizeYt,
   parseChannelInput,
   parseFeed,
+  parseRoute,
   parseTakeoutCsv,
   pool,
+  removeCategory,
+  renameCategory,
   searchUrl,
+  setCategory,
   stale,
   views,
   type Channel,
@@ -28,7 +39,8 @@ import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, layersMark
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 let prefs: YtPrefs;
 let cache: FeedCache = {};
-let filter = "";
+let chanFilter = ""; // channel chip on a category page
+let listFilter = ALL; // which channels the drawer lists
 let since = 0; // previous visit, for the "New" badge
 let loading = 0;
 
@@ -36,6 +48,13 @@ async function save(p: YtPrefs): Promise<void> {
   prefs = p;
   await chrome.storage.local.set({ [YT_KEY]: p });
 }
+
+const catName = (id: string) =>
+  id === ALL ? "All videos" : id === UNSORTED ? "Unsorted" : (prefs.categories.find((c) => c.id === id)?.name ?? "");
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const videosOf = (chans: Channel[]) => chans.map((c) => cache[c.id]?.videos ?? []);
+const isNew = (v: Video) => since > 0 && Date.parse(v.published) > since;
+const thumb = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
 // ---------------------------------------------------------------- feeds
 
@@ -59,41 +78,91 @@ async function refresh(force = false): Promise<void> {
   await pool(todo, 6, async (c) => {
     await fetchFeed(c);
     loading--;
-    // Repaint as feeds arrive, but not for every single one.
     if (Date.now() - lastPaint > 400 || loading === 0) {
       lastPaint = Date.now();
-      renderGrid();
+      render();
     }
     status();
   });
   const keep = new Set(prefs.channels.map((c) => c.id));
   for (const id of Object.keys(cache)) if (!keep.has(id)) delete cache[id];
   await chrome.storage.local.set({ [CACHE_KEY]: cache });
-  renderAll();
+  render();
 }
-
-// ---------------------------------------------------------------- render
 
 function status(): void {
-  const el = $("status");
   const failed = prefs.channels.filter((c) => cache[c.id]?.error).length;
-  const parts: string[] = [];
-  if (loading) parts.push(`Checking ${loading} channel${loading > 1 ? "s" : ""}…`);
-  if (!loading && failed) parts.push(`${failed} channel${failed > 1 ? "s" : ""} couldn't be loaded (see Channels).`);
-  el.textContent = parts.join(" ");
-  el.hidden = !parts.length || !prefs.channels.length;
+  let text = "";
+  if (loading) text = `Checking ${plural(loading, "channel")}…`;
+  else if (failed) text = `${plural(failed, "channel")} couldn't be loaded (see Channels).`;
+  for (const id of ["status", "status-home"]) {
+    $(id).textContent = text;
+    $(id).hidden = !text || !prefs.channels.length;
+  }
 }
 
+// ---------------------------------------------------------------- landing
+
+function catCard(id: string, opts: { unsorted?: boolean } = {}): HTMLElement {
+  const chans = channelsIn(prefs.channels, id);
+  const vids = latest(videosOf(chans), { hideShorts: prefs.hideShorts, limit: 50 });
+  const fresh = vids.filter(isNew).length;
+  const mosaic = vids.length
+    ? h("div", { className: "yt-mosaic" }, ...vids.slice(0, 3).map((v) => h("img", { src: thumb(v.id), alt: "", loading: "lazy", referrerPolicy: "no-referrer" })))
+    : h("div", { className: "yt-mosaic is-empty", textContent: chans.length ? "Nothing new yet" : "No channels yet" });
+  const sub = opts.unsorted ? `${plural(chans.length, "channel")} to sort` : plural(chans.length, "channel");
+  return h(
+    "a",
+    { className: "yt-catcard" + (opts.unsorted ? " is-unsorted is-small" : ""), href: `#c=${id}`, dataset: { cat: id } },
+    opts.unsorted ? null : mosaic,
+    h(
+      "div",
+      { className: "yt-catcard-foot" },
+      h("span", { className: "yt-catcard-name", textContent: catName(id) }),
+      h("span", { className: "yt-catcard-sub", textContent: sub }),
+      fresh && !opts.unsorted ? h("span", { className: "yt-catcard-new", textContent: `${fresh} new` }) : null,
+    ),
+  );
+}
+
+function renderHome(): void {
+  if (!prefs.channels.length) {
+    const add = h("button", { type: "button", className: "st-btn st-btn-primary", textContent: "Add your channels" });
+    add.addEventListener("click", () => openDrawer(true, "channels"));
+    $("cats").replaceChildren(
+      h(
+        "div",
+        { className: "yt-welcome" },
+        h("h1", { textContent: "Your YouTube, by category" }),
+        h("p", {
+          className: "st-muted",
+          textContent:
+            "Add the channels you follow (or import them all from Google Takeout), sort them into categories, and each category shows its newest videos. No algorithm, no Google account.",
+        }),
+        add,
+      ),
+    );
+    return;
+  }
+  const unsorted = channelsIn(prefs.channels, UNSORTED).length;
+  $("cats").replaceChildren(
+    ...prefs.categories.map((c) => catCard(c.id)),
+    catCard(ALL),
+    ...(unsorted ? [catCard(UNSORTED, { unsorted: true })] : []),
+  );
+}
+
+// ---------------------------------------------------------------- category page
+
 function card(v: Video, now: Date): HTMLElement {
-  const isNew = since > 0 && Date.parse(v.published) > since;
   return h(
     "a",
     { className: "yt-card", href: v.url, title: v.title },
     h(
       "div",
       { className: "yt-thumb" },
-      h("img", { src: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }),
-      isNew ? h("span", { className: "yt-new", textContent: "New" }) : null,
+      h("img", { src: thumb(v.id), alt: "", loading: "lazy", referrerPolicy: "no-referrer" }),
+      isNew(v) ? h("span", { className: "yt-new", textContent: "New" }) : null,
       v.short ? h("span", { className: "yt-badge", textContent: "SHORT" }) : null,
     ),
     h("div", { className: "yt-title", textContent: v.title }),
@@ -107,83 +176,191 @@ function card(v: Video, now: Date): HTMLElement {
   );
 }
 
-function renderGrid(): void {
-  const vids = latest(
-    prefs.channels.map((c) => cache[c.id]?.videos ?? []),
-    { hideShorts: prefs.hideShorts, limit: filter ? 60 : 90, channel: filter || undefined },
-  );
-  const now = new Date();
-  $("grid").replaceChildren(...vids.map((v) => card(v, now)));
-  $("empty").hidden = prefs.channels.length > 0;
-}
-
 function chip(label: string, pressed: boolean, onClick: () => void, title?: string): HTMLButtonElement {
   const b = h("button", { type: "button", className: "st-chip", textContent: label, title: title ?? label, attrs: { "aria-pressed": String(pressed) } });
   b.addEventListener("click", onClick);
   return b;
 }
 
-function renderFilters(): void {
-  const nav = $("filters");
-  if (!prefs.channels.length) {
-    nav.replaceChildren();
-    return;
-  }
-  // Channels with something recent first, so the row starts with what's active.
+function renderCat(cat: string): void {
+  const chans = channelsIn(prefs.channels, cat);
+  if (chanFilter && !chans.some((c) => c.id === chanFilter)) chanFilter = "";
+  $("cat-name").textContent = catName(cat) || "Category";
+  $("cat-count").textContent = plural(chans.length, "channel");
+  document.title = `${catName(cat)} · YouTube`;
+
   const newest = (c: Channel) => Math.max(0, ...(cache[c.id]?.videos ?? []).map((v) => Date.parse(v.published)));
-  const chans = [...prefs.channels].sort((a, b) => newest(b) - newest(a));
-  nav.replaceChildren(
-    chip("All", !filter, () => setFilter("")),
-    chip(prefs.hideShorts ? "Shorts hidden" : "Shorts shown", !prefs.hideShorts, () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(renderAll), "Show or hide Shorts"),
-    h("span", { className: "yt-sep" }),
-    ...chans.map((c) => chip(c.title, filter === c.id, () => setFilter(filter === c.id ? "" : c.id))),
+  $("filters").replaceChildren(
+    chip("All", !chanFilter, () => setChan("")),
+    chip(prefs.hideShorts ? "Shorts hidden" : "Shorts shown", !prefs.hideShorts, () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(render), "Show or hide Shorts"),
+    ...(chans.length ? [h("span", { className: "yt-sep" })] : []),
+    ...[...chans].sort((a, b) => newest(b) - newest(a)).map((c) => chip(c.title, chanFilter === c.id, () => setChan(chanFilter === c.id ? "" : c.id))),
   );
+
+  const vids = latest(videosOf(chans), { hideShorts: prefs.hideShorts, limit: 90, channel: chanFilter || undefined });
+  const now = new Date();
+  $("grid").replaceChildren(...vids.map((v) => card(v, now)));
+  const none = $("cat-none");
+  none.hidden = vids.length > 0 || loading > 0;
+  none.replaceChildren();
+  if (!chans.length) {
+    const b = h("button", { type: "button", className: "st-btn", textContent: "Sort channels into it" });
+    b.addEventListener("click", () => {
+      listFilter = UNSORTED;
+      openDrawer(true, "channels");
+    });
+    none.append(h("p", { textContent: `No channels in ${catName(cat)} yet.` }), b);
+  } else none.append(h("p", { textContent: "No videos yet." }));
 }
 
-function setFilter(id: string): void {
-  filter = id;
-  renderFilters();
-  renderGrid();
+function setChan(id: string): void {
+  chanFilter = id;
+  render();
   scrollTo({ top: 0 });
 }
 
+// ---------------------------------------------------------------- sorting
+
+function renderSort(): void {
+  const left = channelsIn(prefs.channels, UNSORTED);
+  $("sort-count").textContent = left.length ? `${left.length} left` : "";
+  document.title = "Sort your channels · YouTube";
+  if (!left.length) {
+    const done = h("a", { className: "st-btn st-btn-primary", href: "#", textContent: "See your categories" });
+    $("sort-list").replaceChildren(h("div", { className: "yt-sort-done" }, h("p", { textContent: "Every channel has a category." }), done));
+    return;
+  }
+  $("sort-list").replaceChildren(
+    ...left.map((c) => {
+      const last = latest([cache[c.id]?.videos ?? []], { hideShorts: true, limit: 1 })[0];
+      return h(
+        "div",
+        { className: "yt-sortrow", dataset: { id: c.id } },
+        last ? h("img", { src: thumb(last.id), alt: "", loading: "lazy", referrerPolicy: "no-referrer" }) : h("img", { alt: "" }),
+        h(
+          "div",
+          { className: "yt-sortrow-main" },
+          h("span", { className: "yt-sortrow-name", textContent: c.title }),
+          h("span", { className: "yt-sortrow-last", textContent: last ? `Latest: ${last.title}` : cache[c.id]?.error ?? "" }),
+          h(
+            "div",
+            { className: "yt-sortrow-cats" },
+            ...prefs.categories.map((cat) => {
+              const b = h("button", { type: "button", textContent: cat.name });
+              b.addEventListener("click", () => void assign(c.id, cat.id));
+              return b;
+            }),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+async function assign(channelId: string, cat: string | undefined): Promise<void> {
+  await save({ ...prefs, channels: setCategory(prefs.channels, channelId, cat) });
+  render();
+}
+
+// ---------------------------------------------------------------- drawer
+
+function catOptions(sel: HTMLSelectElement, value: string, extra: [string, string][]): void {
+  sel.replaceChildren(
+    ...extra.map(([v, l]) => h("option", { value: v, textContent: l })),
+    ...prefs.categories.map((c) => h("option", { value: c.id, textContent: c.name })),
+  );
+  sel.value = value;
+}
+
 function renderChannels(): void {
-  $("count").textContent = prefs.channels.length ? `${prefs.channels.length} channel${prefs.channels.length > 1 ? "s" : ""}` : "No channels yet";
+  catOptions($<HTMLSelectElement>("add-cat"), $<HTMLSelectElement>("add-cat").value || "", [["", "Unsorted"]]);
+  catOptions($<HTMLSelectElement>("list-filter"), listFilter, [
+    [ALL, "All"],
+    [UNSORTED, "Unsorted"],
+  ]);
+  const shown = channelsIn(prefs.channels, listFilter);
+  $("count").textContent = prefs.channels.length ? plural(shown.length, "channel") : "No channels yet";
   $("channel-list").replaceChildren(
-    ...prefs.channels.map((c) => {
-      const rm = h("button", { type: "button", className: "st-iconbtn", title: `Remove ${c.title}`, attrs: { "aria-label": `Remove ${c.title}` } }, icon("trash", 14));
+    ...shown.map((c) => {
+      const sel = h("select", { className: "yt-field yt-select", title: "Category", attrs: { "aria-label": `Category for ${c.title}` } });
+      catOptions(sel, c.category ?? "", [["", "Unsorted"]]);
+      sel.addEventListener("change", () => void assign(c.id, sel.value || undefined));
+      const rm = h("button", { type: "button", className: "st-iconbtn yt-hover", title: `Remove ${c.title}`, attrs: { "aria-label": `Remove ${c.title}` } }, icon("trash", 14));
       rm.addEventListener("click", async () => {
-        if (filter === c.id) filter = "";
         delete cache[c.id];
         await save({ ...prefs, channels: prefs.channels.filter((x) => x.id !== c.id) });
         await chrome.storage.local.set({ [CACHE_KEY]: cache });
-        renderAll();
+        render();
       });
       const err = cache[c.id]?.error;
       return h(
         "div",
         { className: "yt-channel" },
         h("a", { href: `https://www.youtube.com/channel/${c.id}/videos`, textContent: c.title, title: c.title }),
-        err ? h("span", { className: "yt-err", textContent: err, title: err }) : null,
+        err ? h("span", { className: "yt-err", textContent: "!", title: err }) : null,
+        sel,
         rm,
       );
     }),
   );
 }
 
-function renderAll(): void {
-  renderFilters();
-  renderGrid();
-  renderChannels();
-  status();
+function renderCategories(): void {
+  $("category-list").replaceChildren(
+    ...prefs.categories.map((c, i) => {
+      const input = h("input", { className: "yt-field", value: c.name, attrs: { "aria-label": `Rename ${c.name}` } });
+      const commit = async () => {
+        const next = renameCategory(prefs.categories, c.id, input.value);
+        if (next === prefs.categories) {
+          if (input.value.trim() !== c.name) catMessage("That name is empty or already used.", true);
+          input.value = c.name;
+          return;
+        }
+        await save({ ...prefs, categories: next });
+        render();
+      };
+      input.addEventListener("change", () => void commit());
+      input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
+      const up = h("button", { type: "button", className: "st-iconbtn yt-hover", title: "Move up", attrs: { "aria-label": `Move ${c.name} up` } }, icon("chevron", 14));
+      (up.firstChild as SVGElement).style.transform = "rotate(180deg)";
+      up.disabled = i === 0;
+      up.addEventListener("click", () => void save({ ...prefs, categories: moveCategory(prefs.categories, c.id, -1) }).then(render));
+      const rm = h("button", { type: "button", className: "st-iconbtn yt-hover", title: `Remove ${c.name}`, attrs: { "aria-label": `Remove ${c.name}` } }, icon("trash", 14));
+      rm.addEventListener("click", () => void save(removeCategory(prefs, c.id)).then(render));
+      return h(
+        "div",
+        { className: "yt-channel" },
+        input,
+        h("span", { className: "yt-n", textContent: String(channelsIn(prefs.channels, c.id).length) }),
+        up,
+        rm,
+      );
+    }),
+  );
 }
 
-// ---------------------------------------------------------------- channels
+function catMessage(text: string, bad = false): void {
+  $("category-msg").textContent = text;
+  $("category-msg").classList.toggle("is-bad", bad);
+}
 
 function message(text: string, bad = false): void {
-  const el = $("add-msg");
-  el.textContent = text;
-  el.classList.toggle("is-bad", bad);
+  $("add-msg").textContent = text;
+  $("add-msg").classList.toggle("is-bad", bad);
+}
+
+function showTab(tab: "channels" | "categories"): void {
+  document.querySelectorAll<HTMLButtonElement>(".yt-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  $("tab-channels").hidden = tab !== "channels";
+  $("tab-categories").hidden = tab !== "categories";
+  if (tab === "categories") renderCategories();
+}
+
+function openDrawer(open: boolean, tab?: "channels" | "categories"): void {
+  $("drawer").hidden = !open;
+  if (open) renderChannels();
+  if (tab) showTab(tab);
+  if (open && tab !== "categories") $("add-input").focus();
 }
 
 /** Look a handle or custom URL up on YouTube itself to get the UC… id and the name. */
@@ -193,7 +370,7 @@ async function lookUp(url: string): Promise<Channel | null> {
   return channelFromPage(await r.text());
 }
 
-async function addFromInput(raw: string): Promise<void> {
+async function addFromInput(raw: string, category: string): Promise<void> {
   const parsed = parseChannelInput(raw);
   if ("error" in parsed) return message(parsed.error, true);
   message("Looking it up…");
@@ -210,11 +387,12 @@ async function addFromInput(raw: string): Promise<void> {
     ch = null;
   }
   if (!ch) return message("Couldn't find that channel. Try its full link (youtube.com/channel/UC…).", true);
-  if (prefs.channels.some((c) => c.id === ch.id)) return message(`${ch.title} is already on your list.`);
-  await save({ ...prefs, channels: addChannels(prefs.channels, [ch]) });
+  const found = ch;
+  if (prefs.channels.some((c) => c.id === found.id)) return message(`${found.title} is already on your list.`);
+  await save({ ...prefs, channels: addChannels(prefs.channels, [category ? { ...found, category } : found]) });
   $<HTMLInputElement>("add-input").value = "";
-  message(`Added ${ch.title}.`);
-  renderAll();
+  message(`Added ${found.title}${category ? ` to ${catName(category)}` : ""}.`);
+  render();
   await refresh();
 }
 
@@ -224,14 +402,9 @@ async function importCsv(file: File): Promise<void> {
   const before = prefs.channels.length;
   await save({ ...prefs, channels: addChannels(prefs.channels, found) });
   const added = prefs.channels.length - before;
-  message(added ? `Imported ${added} channel${added > 1 ? "s" : ""}.` : "All of those channels were already on your list.");
-  renderAll();
+  message(added ? `Imported ${plural(added, "channel")}. Sort them from the Unsorted card.` : "All of those channels were already on your list.");
+  render();
   await refresh();
-}
-
-function openDrawer(open: boolean): void {
-  $("drawer").hidden = !open;
-  if (open) $("add-input").focus();
 }
 
 // ---------------------------------------------------------------- settings menu
@@ -279,7 +452,8 @@ async function settingsMenu(): Promise<void> {
   const r = $("settings").getBoundingClientRect();
   openMenu(r.right - 260, r.bottom + 6, [
     { label: "Open this page for youtube.com", checked: prefs.replace, action: () => void setReplace(!prefs.replace) },
-    { label: "Hide Shorts", checked: prefs.hideShorts, action: () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(renderAll) },
+    { label: "Hide Shorts", checked: prefs.hideShorts, action: () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(render) },
+    { label: "Edit categories", action: () => openDrawer(true, "categories") },
     { label: "YouTube's own homepage", action: () => (location.href = "https://www.youtube.com/?app=desktop") },
     { sep: true },
     { head: "Skin" },
@@ -290,7 +464,40 @@ async function settingsMenu(): Promise<void> {
   ]);
 }
 
+// ---------------------------------------------------------------- routing
+
+let lastView = "";
+
+function render(): void {
+  const route = parseRoute(location.hash);
+  const key = route.view === "cat" ? `cat:${route.cat}` : route.view;
+  const changed = key !== lastView;
+  if (changed && route.view === "cat") chanFilter = "";
+  $("home").hidden = route.view !== "home";
+  $("cat").hidden = route.view !== "cat";
+  $("sort").hidden = route.view !== "sort";
+  document.body.classList.toggle("is-home", route.view === "home");
+  if (route.view === "home") {
+    document.title = "YouTube";
+    renderHome();
+  } else if (route.view === "cat") renderCat(route.cat);
+  else renderSort();
+  if (!$("drawer").hidden) {
+    renderChannels();
+    if (!$("tab-categories").hidden) renderCategories();
+  }
+  status();
+  if (changed) {
+    // Coming back from a category lands on the categories, not the search bar.
+    if (route.view === "home" && lastView) $("cats-wrap").scrollIntoView();
+    else if (lastView) scrollTo({ top: 0 });
+    lastView = key;
+  }
+}
+
 // ---------------------------------------------------------------- start
+
+const queryInput = (form: string) => $<HTMLFormElement>(form).elements.namedItem("q") as HTMLInputElement;
 
 async function main(): Promise<void> {
   await applyKit();
@@ -301,27 +508,52 @@ async function main(): Promise<void> {
   await save({ ...prefs, lastVisit: Date.now() });
 
   $("mark").append(layersMark(18));
-  $("search-icon").append(icon("search", 16));
+  document.querySelectorAll(".yt-search-icon").forEach((e, i) => e.append(icon("search", i === 0 ? 16 : 22)));
   $("refresh").append(icon("reset", 16));
   $("settings").append(icon("settings", 16));
   $("drawer-close").append(icon("close", 14));
+  $("down-icon").append(icon("chevron", 18));
+  for (const id of ["back", "back-sort"]) {
+    const ic = icon("right", 16);
+    ic.style.transform = "rotate(180deg)";
+    $(id).append(ic);
+  }
 
-  $<HTMLFormElement>("search").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const url = searchUrl($<HTMLInputElement>("q").value);
-    if (url) location.href = url;
-  });
+  for (const id of ["search", "search-top"]) {
+    $<HTMLFormElement>(id).addEventListener("submit", (e) => {
+      e.preventDefault();
+      const url = searchUrl(queryInput(id).value);
+      if (url) location.href = url;
+    });
+  }
+  $("down").addEventListener("click", () => $("cats-wrap").scrollIntoView({ behavior: "smooth" }));
   $("refresh").addEventListener("click", () => void refresh(true));
-  $("channels-btn").addEventListener("click", () => openDrawer($("drawer").hidden === true));
-  $("empty-add").addEventListener("click", () => openDrawer(true));
+  $("channels-btn").addEventListener("click", () => openDrawer($("drawer").hidden === true, "channels"));
   $("drawer-close").addEventListener("click", () => openDrawer(false));
+  document.querySelectorAll<HTMLButtonElement>(".yt-tabs button").forEach((b) =>
+    b.addEventListener("click", () => showTab(b.dataset.tab as "channels" | "categories")),
+  );
   $("settings").addEventListener("click", (e) => {
     e.stopPropagation();
     void settingsMenu();
   });
   $<HTMLFormElement>("add").addEventListener("submit", (e) => {
     e.preventDefault();
-    void addFromInput($<HTMLInputElement>("add-input").value);
+    void addFromInput($<HTMLInputElement>("add-input").value, $<HTMLSelectElement>("add-cat").value);
+  });
+  $<HTMLSelectElement>("list-filter").addEventListener("change", (e) => {
+    listFilter = (e.target as HTMLSelectElement).value;
+    renderChannels();
+  });
+  $<HTMLFormElement>("add-category").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>("category-input");
+    const next = addCategory(prefs.categories, input.value);
+    if (next === prefs.categories) return catMessage(input.value.trim() ? "You already have a category with that name." : "Type a name first.", true);
+    await save({ ...prefs, categories: next });
+    catMessage(`Added ${input.value.trim()}.`);
+    input.value = "";
+    render();
   });
   $<HTMLInputElement>("import").addEventListener("change", (e) => {
     const f = (e.target as HTMLInputElement).files?.[0];
@@ -330,19 +562,20 @@ async function main(): Promise<void> {
   });
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    closeMenu();
-    openDrawer(false);
-  });
-  // "/" focuses search, like on YouTube.
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && !(e.target instanceof HTMLInputElement)) {
+    if (e.key === "Escape") {
+      closeMenu();
+      openDrawer(false);
+    } else if (e.key === "/" && !(e.target instanceof HTMLInputElement)) {
+      // "/" focuses search, like on YouTube.
       e.preventDefault();
-      $("q").focus();
+      const home = parseRoute(location.hash).view === "home" && scrollY < innerHeight / 2;
+      queryInput(home ? "search" : "search-top").focus();
     }
   });
+  addEventListener("hashchange", render);
 
-  renderAll();
+  render();
+  if (parseRoute(location.hash).view === "home") queryInput("search").focus();
   await refresh();
 }
 

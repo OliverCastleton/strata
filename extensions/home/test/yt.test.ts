@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addChannels, ago, channelFromPage, normalizeYt, pool, stale, isYouTubeHome, latest, parseChannelInput, parseFeed, parseTakeoutCsv, views } from "../src/yt";
+import { ALL, DEFAULT_CATEGORIES, UNSORTED, addCategory, channelsIn, moveCategory, parseRoute, removeCategory, renameCategory, setCategory, addChannels, ago, channelFromPage, normalizeYt, pool, stale, isYouTubeHome, latest, parseChannelInput, parseFeed, parseTakeoutCsv, views } from "../src/yt";
 
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
@@ -86,7 +86,7 @@ describe("prefs and cache", () => {
   const a = { id: "UC" + "a".repeat(22), title: "beta" };
   const b = { id: "UC" + "b".repeat(22), title: "Alpha" };
   it("normalizes with safe defaults", () => {
-    expect(normalizeYt(undefined)).toEqual({ channels: [], hideShorts: true, replace: true, lastVisit: 0 });
+    expect(normalizeYt(undefined)).toEqual({ channels: [], categories: DEFAULT_CATEGORIES, hideShorts: true, replace: true, lastVisit: 0 });
     const p = normalizeYt({ channels: [a, { id: "nope", title: "x" }, b, a], hideShorts: false });
     expect(p.channels.map((c) => c.title)).toEqual(["Alpha", "beta"]);
     expect(p.hideShorts).toBe(false);
@@ -112,5 +112,45 @@ describe("prefs and cache", () => {
     });
     expect(peak).toBe(3);
     expect(done.length).toBe(7);
+  });
+});
+
+describe("categories", () => {
+  const a = { id: "UC" + "a".repeat(22), title: "A", category: "tech" };
+  const b = { id: "UC" + "b".repeat(22), title: "B" };
+  it("has the defaults, keeps custom ones, drops unknown channel categories", () => {
+    expect(normalizeYt({}).categories.map((c) => c.name)).toEqual(["Tech", "Engineering", "Startups", "Training", "Formula 1", "Travel", "Vlogs"]);
+    const p = normalizeYt({ categories: [{ id: "cars", name: "Cars" }], channels: [a, b] });
+    expect(p.categories).toEqual([{ id: "cars", name: "Cars" }]);
+    expect(p.channels.every((c) => !c.category)).toBe(true);
+  });
+  it("filters channels", () => {
+    expect(channelsIn([a, b], "tech")).toEqual([a]);
+    expect(channelsIn([a, b], UNSORTED)).toEqual([b]);
+    expect(channelsIn([a, b], ALL).length).toBe(2);
+  });
+  it("sorts a channel and unsorts it", () => {
+    const s = setCategory([a, b], b.id, "f1");
+    expect(s[1].category).toBe("f1");
+    expect("category" in setCategory(s, b.id, undefined)[1]).toBe(false);
+  });
+  it("adds, renames, moves and removes categories", () => {
+    let cats = addCategory(DEFAULT_CATEGORIES, "Science & Space");
+    expect(cats.at(-1)).toEqual({ id: "science-space", name: "Science & Space" });
+    expect(addCategory(cats, "tech")).toBe(cats);
+    expect(addCategory(cats, "  ")).toBe(cats);
+    expect(addCategory([], "All")[0].id).toBe("all-2");
+    cats = renameCategory(cats, "vlogs", "Blogs");
+    expect(cats.find((c) => c.id === "vlogs")?.name).toBe("Blogs");
+    expect(renameCategory(cats, "vlogs", "Tech")).toBe(cats);
+    expect(moveCategory(cats, "engineering", -1)[0].id).toBe("engineering");
+    const p = removeCategory(normalizeYt({ channels: [a, b] }), "tech");
+    expect(p.categories.some((c) => c.id === "tech")).toBe(false);
+    expect(p.channels.every((c) => !c.category)).toBe(true);
+  });
+  it("routes", () => {
+    expect(parseRoute("")).toEqual({ view: "home" });
+    expect(parseRoute("#c=f1")).toEqual({ view: "cat", cat: "f1" });
+    expect(parseRoute("#c=unsorted")).toEqual({ view: "sort" });
   });
 });

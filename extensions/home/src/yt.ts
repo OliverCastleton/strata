@@ -5,7 +5,25 @@
 export interface Channel {
   id: string; // UC… channel id
   title: string;
+  /** Category id; missing means not sorted yet. */
+  category?: string;
 }
+
+export interface Category {
+  id: string;
+  name: string;
+}
+
+/** Tech is digital; Engineering is electronic and mechanical. */
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: "tech", name: "Tech" },
+  { id: "engineering", name: "Engineering" },
+  { id: "startups", name: "Startups" },
+  { id: "training", name: "Training" },
+  { id: "f1", name: "Formula 1" },
+  { id: "travel", name: "Travel" },
+  { id: "vlogs", name: "Vlogs" },
+];
 
 export interface Video {
   id: string;
@@ -173,6 +191,7 @@ export function searchUrl(q: string): string | null {
 
 export interface YtPrefs {
   channels: Channel[];
+  categories: Category[];
   hideShorts: boolean;
   /** Send youtube.com's homepage to this page. */
   replace: boolean;
@@ -190,11 +209,18 @@ export const MAX_AGE_MS = 30 * 60 * 1000;
 
 export function normalizeYt(raw: unknown): YtPrefs {
   const r = (raw ?? {}) as Partial<YtPrefs>;
-  const channels = Array.isArray(r.channels)
-    ? r.channels.filter((c): c is Channel => !!c && CHANNEL_ID.test(String((c as Channel).id)))
-    : [];
+  const categories: Category[] = [];
+  for (const c of Array.isArray(r.categories) ? r.categories : DEFAULT_CATEGORIES) {
+    if (c && typeof c.id === "string" && typeof c.name === "string" && c.name.trim() && !categories.some((x) => x.id === c.id))
+      categories.push({ id: c.id, name: c.name.trim() });
+  }
+  const known = new Set(categories.map((c) => c.id));
+  const channels = (Array.isArray(r.channels) ? r.channels : [])
+    .filter((c): c is Channel => !!c && CHANNEL_ID.test(String((c as Channel).id)))
+    .map((c) => (c.category && known.has(c.category) ? c : { id: c.id, title: c.title }));
   return {
     channels: addChannels([], channels),
+    categories,
     hideShorts: r.hideShorts !== false,
     replace: r.replace !== false,
     lastVisit: typeof r.lastVisit === "number" ? r.lastVisit : 0,
@@ -204,7 +230,7 @@ export function normalizeYt(raw: unknown): YtPrefs {
 /** Add channels, skipping ones already there, sorted by name. */
 export function addChannels(have: Channel[], add: Channel[]): Channel[] {
   const byId = new Map(have.map((c) => [c.id, c]));
-  for (const c of add) if (!byId.has(c.id)) byId.set(c.id, { id: c.id, title: c.title || c.id });
+  for (const c of add) if (!byId.has(c.id)) byId.set(c.id, { ...c, title: c.title || c.id });
   return [...byId.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
 }
 
@@ -223,4 +249,74 @@ export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<vo
     while (i < items.length) await fn(items[i++]);
   };
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+}
+
+// ------------------------------------------------------------- categories
+
+export const ALL = "all";
+export const UNSORTED = "unsorted";
+
+/** Channels in a category, or every channel (ALL), or the ones not sorted yet (UNSORTED). */
+export function channelsIn(channels: Channel[], cat: string): Channel[] {
+  if (cat === ALL) return channels;
+  if (cat === UNSORTED) return channels.filter((c) => !c.category);
+  return channels.filter((c) => c.category === cat);
+}
+
+export function setCategory(channels: Channel[], channelId: string, cat: string | undefined): Channel[] {
+  return channels.map((c) => {
+    if (c.id !== channelId) return c;
+    const { category: _old, ...rest } = c;
+    return cat ? { ...rest, category: cat } : rest;
+  });
+}
+
+function slug(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "category"
+  );
+}
+
+/** Add a category; returns the list unchanged when the name is empty or already used. */
+export function addCategory(cats: Category[], name: string): Category[] {
+  const n = name.trim();
+  if (!n || cats.some((c) => c.name.toLowerCase() === n.toLowerCase())) return cats;
+  let id = slug(n);
+  for (let i = 2; cats.some((c) => c.id === id) || id === ALL || id === UNSORTED; i++) id = `${slug(n)}-${i}`;
+  return [...cats, { id, name: n }];
+}
+
+export function renameCategory(cats: Category[], id: string, name: string): Category[] {
+  const n = name.trim();
+  if (!n || cats.some((c) => c.id !== id && c.name.toLowerCase() === n.toLowerCase())) return cats;
+  return cats.map((c) => (c.id === id ? { ...c, name: n } : c));
+}
+
+/** Remove a category; its channels go back to unsorted. */
+export function removeCategory(p: YtPrefs, id: string): YtPrefs {
+  return {
+    ...p,
+    categories: p.categories.filter((c) => c.id !== id),
+    channels: p.channels.map((c) => (c.category === id ? { id: c.id, title: c.title } : c)),
+  };
+}
+
+/** Move a category one place up (-1) or down (+1). */
+export function moveCategory(cats: Category[], id: string, by: -1 | 1): Category[] {
+  const i = cats.findIndex((c) => c.id === id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= cats.length) return cats;
+  const out = [...cats];
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}
+
+export function parseRoute(hash: string): { view: "home" } | { view: "cat"; cat: string } | { view: "sort" } {
+  const m = hash.match(/^#c=([\w-]+)$/);
+  if (!m) return { view: "home" };
+  return m[1] === UNSORTED ? { view: "sort" } : { view: "cat", cat: m[1] };
 }
