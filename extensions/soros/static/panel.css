@@ -1,0 +1,20 @@
+html, body { margin: 0; height: 100%; }
+body { background: var(--st-surface); }
+.st-panel { width: 100%; height: 100vh; border: 0; border-radius: 0; }
+.st-seg { margin-bottom: var(--st-space-2); }
+.st-strata i { height: 9px; }
+img.st-fav { background: none; object-fit: contain; }
+.pa-totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--st-space-3); }
+.pa-stat { display: flex; flex-direction: column; gap: var(--st-space-1); padding: var(--st-space-4) var(--st-space-5); background: var(--st-raised); border: var(--st-border-w) solid var(--st-border); border-radius: var(--st-radius-md); }
+.pa-stat b { font-family: var(--st-font-mono); font-size: var(--st-fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pa-stat span { font-size: var(--st-fs-sm); color: var(--st-text-3); }
+.pa-dot { flex: none; width: 8px; height: 8px; border-radius: var(--st-radius-pill); background: var(--c, var(--st-accent)); }
+.pa-chat { gap: var(--st-space-4); }
+.pa-empty { margin: auto 0; text-align: center; padding: 0 var(--st-space-5); }
+.st-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-msg.is-err { border-color: color-mix(in srgb, var(--st-danger) 50%, transparent); color: var(--st-danger); }
+.pa-meta { font-size: var(--st-fs-2xs); color: var(--st-text-3); margin-top: var(--st-space-2); }
+.st-msg.is-thinking { color: var(--st-text-3); }
+.st-ask:focus-within { border-color: var(--st-focus); box-shadow: 0 0 0 1px var(--st-focus); }
+.st-ask input:focus-visible { outline: none; }
+.st-ask input { color: var(--st-text); }

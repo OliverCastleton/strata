@@ -7,7 +7,18 @@ export type Msg =
   | { type: "focus"; activity: string; minutes: number; block: boolean }
   | { type: "stop" }
   | { type: "more"; limitId: number; minutes: number; reason: string }
-  | { type: "configChanged" };
+  | { type: "configChanged" }
+  | { type: "report" }
+  | { type: "week" }
+  | { type: "chat"; prompt: string; history: ChatTurn[] };
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+/** What the background answers for report / week / chat. */
+export type Fetched<T> = { ok: true; data: T } | { ok: false; error: string; status?: number };
 
 export interface Status {
   configured: boolean;

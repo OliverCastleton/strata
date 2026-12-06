@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>New tab</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+  <div class="ho-corner"><button type="button" class="st-iconbtn" id="settings" title="Settings" aria-label="Settings"></button></div>
+  <main class="st-ntp">
+    <div class="ho-time">
+      <div class="st-clock" id="clock">--:--</div>
+      <div class="st-muted" id="date"></div>
+    </div>
+    <form class="st-hero-search" id="search" role="search">
+      <span id="search-icon"></span>
+      <input id="q" type="text" autocomplete="off" spellcheck="false" aria-label="Search or type an address" autofocus>
+      <span class="st-kbd" id="engine"></span>
+    </form>
+    <nav class="st-tiles" id="tiles" aria-label="Top sites"></nav>
+    <section class="ho-closed" id="closed-box" hidden>
+      <div class="st-label">Recently closed</div>
+      <div class="st-cards" id="closed"></div>
+    </section>
+  </main>
+  <script type="module" src="newtab.js"></script>
+</body>
+</html>

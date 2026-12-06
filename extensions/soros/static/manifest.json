@@ -4,11 +4,50 @@
   "version": "0.1.0",
   "description": "Soros Time in the browser: site time tracking, and Focus sessions and limits that block sites. Only the site (youtube.com) is sent to your own Soros server.",
   "minimum_chrome_version": "116",
-  "permissions": ["tabs", "idle", "alarms", "storage", "notifications"],
-  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "action": { "default_title": "Soros", "default_popup": "popup.html", "default_icon": { "48": "icon-48.png", "128": "icon-128.png" } },
-  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
-  "web_accessible_resources": []
+  "permissions": [
+    "tabs",
+    "idle",
+    "alarms",
+    "storage",
+    "notifications",
+    "sidePanel",
+    "favicon"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "Soros",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "icons": {
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "web_accessible_resources": [],
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "commands": {
+    "open-panel": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+S"
+      },
+      "description": "Open the Soros side panel"
+    }
+  }
 }

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Strata Home",
+  "version": "0.1.0",
+  "description": "Strata's new tab page: clock, private search, your top sites and recently closed tabs.",
+  "minimum_chrome_version": "116",
+  "permissions": ["topSites", "sessions", "storage", "favicon"],
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

@@ -6,7 +6,7 @@
 
 import { decide, dur, type Decision, type Policy } from "./policy";
 import { browserName, IDLE_S, siteOf, step, batch, type Stretch, type TrackState } from "./tracking";
-import type { Msg, Status } from "./messages";
+import type { Fetched, Msg, Status } from "./messages";
 
 const NAME = browserName(navigator.userAgent, (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands);
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -52,9 +52,13 @@ async function config(): Promise<Config> {
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<Response> {
+  return root(`/apps/time${path}`, init);
+}
+
+async function root(path: string, init: RequestInit = {}): Promise<Response> {
   const c = await config();
   if (!c.server || !c.token) throw new Error("not set up");
-  return fetch(`${c.server}/apps/time${path}`, {
+  return fetch(`${c.server}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
@@ -252,6 +256,24 @@ async function status(): Promise<Status> {
 
 // ---------------------------------------------------------------- wiring
 
+/** A Soros read for the side panel, with errors as data. */
+async function fetched(req: Promise<Response>): Promise<Fetched<unknown>> {
+  try {
+    const r = await req;
+    if (r.ok) return { ok: true, data: await r.json() };
+    let detail = "";
+    try {
+      detail = String(((await r.json()) as { detail?: unknown }).detail ?? "");
+    } catch {
+      /* not JSON */
+    }
+    const why = r.status === 401 || r.status === 403 ? "the token can't do this" : `Soros answered ${r.status}`;
+    return { ok: false, status: r.status, error: detail ? `${why}: ${detail}` : why };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.message === "not set up" ? "Soros isn't set up" : "Soros didn't answer" };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
   const run = async (): Promise<unknown> => {
     switch (msg.type) {
@@ -272,6 +294,12 @@ chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
         await fetchPolicy();
         await look();
         return status();
+      case "report":
+        return fetched(api("?timeline=false"));
+      case "week":
+        return fetched(api("/week"));
+      case "chat":
+        return fetched(root("/ai/chat", { method: "POST", body: JSON.stringify({ prompt: msg.prompt, history: msg.history.slice(-20) }) }));
     }
   };
   run().then(reply, (e) => reply({ ok: false, error: String(e) }));
@@ -303,3 +331,8 @@ chrome.runtime.onInstalled.addListener((d) => {
   if (d.reason === "install") void chrome.runtime.openOptionsPage();
 });
 void look();
+
+// Ctrl+Shift+S (the kit's binding) opens the Soros side panel in this window.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-panel" && tab?.windowId !== undefined) void chrome.sidePanel.open({ windowId: tab.windowId });
+});
