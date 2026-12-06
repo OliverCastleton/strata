@@ -1,8 +1,11 @@
-// Runs on youtube.com. The network rule (rules/youtube-home.json) catches the
-// homepage when it is loaded; this catches YouTube's in-page navigation to it
-// (the logo, the Home button), which never reaches the network.
+// Runs on youtube.com.
+// 1. The network rule (rules/youtube-home.json) catches the homepage when it is
+//    loaded; this catches YouTube's in-page navigation to it (logo, Home).
+// 2. In the listen bar's player tab, it reports what's playing and obeys
+//    play/pause/next/previous/seek from Strata's YouTube page.
 
 import { YT_KEY, isYouTubeHome, normalizeYt } from "./yt";
+import type { NowPlaying, ToBackground, ToPlayer } from "./player";
 
 const page = chrome.runtime.getURL("yt.html");
 
@@ -15,11 +18,10 @@ function home(href: string | null): boolean {
   }
 }
 
-async function start(): Promise<void> {
+async function redirect(): Promise<void> {
   const prefs = normalizeYt((await chrome.storage.local.get(YT_KEY))[YT_KEY]);
   if (!prefs.replace) return;
   if (isYouTubeHome(location.href)) return location.replace(page);
-
   document.addEventListener(
     "click",
     (e) => {
@@ -38,4 +40,49 @@ async function start(): Promise<void> {
   addEventListener("popstate", check);
 }
 
-void start();
+// ---------------------------------------------------------------- player tab
+
+const send = (m: ToBackground | { type: "whoami" }) => chrome.runtime.sendMessage(m).catch(() => undefined);
+const video = () => document.querySelector<HTMLVideoElement>("#movie_player video, video.html5-main-video, video");
+const videoId = () => new URLSearchParams(location.search).get("v") ?? "";
+const click = (sel: string) => document.querySelector<HTMLElement>(sel)?.click();
+let isPlayer = false;
+let hooked: HTMLVideoElement | null = null;
+
+function status(): void {
+  const v = video();
+  if (!isPlayer || !v || location.pathname !== "/watch") return;
+  if (hooked !== v) {
+    hooked = v;
+    v.addEventListener("ended", () => void send({ type: "ended", videoId: videoId() }));
+  }
+  const now: Omit<NowPlaying, "index" | "total"> = {
+    videoId: videoId(),
+    title: (document.querySelector("ytd-watch-metadata h1")?.textContent || document.title.replace(/ - YouTube$/, "")).trim(),
+    channel: (document.querySelector("ytd-watch-metadata ytd-channel-name a, #owner ytd-channel-name a")?.textContent ?? "").trim(),
+    current: v.currentTime,
+    duration: isFinite(v.duration) ? v.duration : 0,
+    paused: v.paused,
+  };
+  void send({ type: "status", now });
+}
+
+async function player(): Promise<void> {
+  isPlayer = (await send({ type: "whoami" })) === true;
+  document.addEventListener("yt-navigate-finish", async () => {
+    isPlayer = (await send({ type: "whoami" })) === true;
+  });
+  setInterval(status, 1000);
+  chrome.runtime.onMessage.addListener((m: ToPlayer) => {
+    if (m?.type !== "player") return;
+    const v = video();
+    if (m.action === "toggle" && v) void (v.paused ? v.play() : v.pause());
+    else if (m.action === "seek" && v && typeof m.value === "number") v.currentTime = m.value;
+    else if (m.action === "next") click(".ytp-next-button");
+    else if (m.action === "prev") click(".ytp-prev-button");
+    setTimeout(status, 150);
+  });
+}
+
+void redirect();
+void player();

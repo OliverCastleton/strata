@@ -195,6 +195,8 @@ export interface YtPrefs {
   hideShorts: boolean;
   /** Send youtube.com's homepage to this page. */
   replace: boolean;
+  /** Keep YouTube playing when its tab is hidden or the window is minimised. */
+  background: boolean;
   /** When the page was last opened (ms), for the "New" badge. */
   lastVisit: number;
 }
@@ -223,6 +225,7 @@ export function normalizeYt(raw: unknown): YtPrefs {
     categories,
     hideShorts: r.hideShorts !== false,
     replace: r.replace !== false,
+    background: r.background !== false,
     lastVisit: typeof r.lastVisit === "number" ? r.lastVisit : 0,
   };
 }
@@ -315,8 +318,193 @@ export function moveCategory(cats: Category[], id: string, by: -1 | 1): Category
   return out;
 }
 
-export function parseRoute(hash: string): { view: "home" } | { view: "cat"; cat: string } | { view: "sort" } {
+export type Route =
+  | { view: "home" }
+  | { view: "cat"; cat: string }
+  | { view: "sort" }
+  | { view: "account"; page: "history" | "wl" | "playlists" }
+  | { view: "playlist"; list: string };
+
+export function parseRoute(hash: string): Route {
+  const a = hash.match(/^#you=(history|wl|playlists)$/);
+  if (a) return { view: "account", page: a[1] as "history" | "wl" | "playlists" };
+  const p = hash.match(/^#list=([\w-]+)$/);
+  if (p) return p[1] === "WL" ? { view: "account", page: "wl" } : { view: "playlist", list: p[1] };
   const m = hash.match(/^#c=([\w-]+)$/);
   if (!m) return { view: "home" };
   return m[1] === UNSORTED ? { view: "sort" } : { view: "cat", cat: m[1] };
 }
+
+// ------------------------------------------------------------- your account
+// Watch history and Watch later aren't in YouTube's official API any more, so
+// these read the ytInitialData JSON from the pages you're signed in to
+// (/feed/history, /playlist?list=…, /feed/playlists). YouTube changes these
+// shapes now and then, so the walk below looks for several renderer kinds.
+
+export interface Item {
+  id: string;
+  title: string;
+  channel: string;
+  url: string;
+  /** Short facts such as "12:04" or "1.2M views". */
+  meta: string[];
+  short: boolean;
+}
+
+export interface PlaylistInfo {
+  id: string;
+  title: string;
+  count: string;
+  thumb: string;
+}
+
+export function initialData(html: string): unknown | null {
+  const m = html.match(/(?:var ytInitialData|window\["ytInitialData"\])\s*=\s*/);
+  if (!m || m.index === undefined) return null;
+  const start = m.index + m[0].length;
+  // Find the end of the JSON object by matching braces outside strings.
+  let depth = 0;
+  let inStr = false;
+  for (let i = start; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) {
+      try {
+        return JSON.parse(html.slice(start, i + 1));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/** Is the page served to a signed-out visitor? */
+export function signedOut(html: string): boolean {
+  return /"LOGGED_IN":false/.test(html) || /"loggedIn":false/.test(html);
+}
+
+type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const text = (t: J | undefined): string =>
+  !t ? "" : typeof t === "string" ? t : t.simpleText ?? t.content ?? (Array.isArray(t.runs) ? t.runs.map((r: J) => r.text).join("") : "");
+
+function walk(node: unknown, visit: (key: string, value: J) => boolean | void): void {
+  const stack: unknown[] = [node];
+  while (stack.length) {
+    const n = stack.pop();
+    if (Array.isArray(n)) {
+      for (let i = n.length - 1; i >= 0; i--) stack.push(n[i]);
+    } else if (n && typeof n === "object") {
+      for (const [k, v] of Object.entries(n as J)) {
+        if (v && typeof v === "object" && !Array.isArray(v) && visit(k, v as J) === true) continue; // handled; don't descend
+        stack.push(v);
+      }
+    }
+  }
+}
+
+function lockupMeta(v: J): { channel: string; meta: string[] } {
+  const rows: J[] = v.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows ?? [];
+  const parts = rows.flatMap((r) => (r.metadataParts ?? []).map((p: J) => text(p.text)).filter(Boolean));
+  return { channel: parts[0] ?? "", meta: parts.slice(1) };
+}
+
+function lockupBadge(v: J): string {
+  let badge = "";
+  walk(v.contentImage, (k, val) => {
+    if (k === "thumbnailBadgeViewModel" && !badge) badge = text(val.text);
+  });
+  return badge;
+}
+
+/** Videos on a history, playlist or feed page, in page order, without duplicates. */
+export function items(data: unknown): Item[] {
+  const out: Item[] = [];
+  const seen = new Set<string>();
+  const push = (it: Item) => {
+    if (!it.id || seen.has(it.id)) return;
+    seen.add(it.id);
+    out.push(it);
+  };
+  walk(data, (k, v) => {
+    if (["videoRenderer", "playlistVideoRenderer", "compactVideoRenderer", "gridVideoRenderer", "playlistPanelVideoRenderer"].includes(k) && v.videoId) {
+      push({
+        id: v.videoId,
+        title: text(v.title),
+        channel: text(v.shortBylineText ?? v.ownerText ?? v.longBylineText),
+        url: `https://www.youtube.com/watch?v=${v.videoId}`,
+        meta: [text(v.lengthText), text(v.viewCountText ?? v.shortViewCountText), text(v.publishedTimeText)].filter(Boolean),
+        short: false,
+      });
+      return true;
+    }
+    if (k === "reelItemRenderer" && v.videoId) {
+      push({ id: v.videoId, title: text(v.headline), channel: "", url: `https://www.youtube.com/shorts/${v.videoId}`, meta: [text(v.viewCountText)].filter(Boolean), short: true });
+      return true;
+    }
+    if (k === "shortsLockupViewModel") {
+      const id = v.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId ?? String(v.entityId ?? "").replace(/^shorts-shelf-item-/, "");
+      if (id) push({ id, title: text(v.overlayMetadata?.primaryText), channel: "", url: `https://www.youtube.com/shorts/${id}`, meta: [text(v.overlayMetadata?.secondaryText)].filter(Boolean), short: true });
+      return true;
+    }
+    if (k === "lockupViewModel" && v.contentType === "LOCKUP_CONTENT_TYPE_VIDEO" && v.contentId) {
+      const { channel, meta } = lockupMeta(v);
+      const badge = lockupBadge(v);
+      push({
+        id: v.contentId,
+        title: text(v.metadata?.lockupMetadataViewModel?.title),
+        channel,
+        url: `https://www.youtube.com/watch?v=${v.contentId}`,
+        meta: [badge, ...meta].filter(Boolean),
+        short: false,
+      });
+      return true;
+    }
+  });
+  return out.filter((i) => i.title);
+}
+
+/** Your playlists on /feed/playlists (Watch later and Liked videos included). */
+export function playlists(data: unknown): PlaylistInfo[] {
+  const out: PlaylistInfo[] = [];
+  const seen = new Set<string>();
+  const push = (p: PlaylistInfo) => {
+    if (!p.id || !p.title || seen.has(p.id)) return;
+    seen.add(p.id);
+    out.push(p);
+  };
+  walk(data, (k, v) => {
+    if ((k === "gridPlaylistRenderer" || k === "playlistRenderer") && v.playlistId) {
+      push({
+        id: v.playlistId,
+        title: text(v.title),
+        count: text(v.videoCountShortText ?? v.videoCountText) || (v.videoCount ? `${v.videoCount} videos` : ""),
+        thumb: v.thumbnail?.thumbnails?.at?.(-1)?.url ?? v.thumbnails?.[0]?.thumbnails?.at?.(-1)?.url ?? "",
+      });
+      return true;
+    }
+    if (k === "lockupViewModel" && v.contentType === "LOCKUP_CONTENT_TYPE_PLAYLIST" && v.contentId) {
+      let thumb = "";
+      walk(v.contentImage, (kk, vv) => {
+        if (kk === "thumbnailViewModel" && !thumb) thumb = vv.image?.sources?.at?.(-1)?.url ?? "";
+      });
+      push({ id: v.contentId, title: text(v.metadata?.lockupMetadataViewModel?.title), count: lockupBadge(v), thumb });
+      return true;
+    }
+  });
+  return out;
+}
+
+export const ACCOUNT_PAGES = {
+  history: { title: "History", url: "https://www.youtube.com/feed/history" },
+  wl: { title: "Watch later", url: "https://www.youtube.com/playlist?list=WL" },
+  playlists: { title: "Playlists", url: "https://www.youtube.com/feed/playlists" },
+} as const;
+export type AccountPage = keyof typeof ACCOUNT_PAGES;
+
+export const playlistUrl = (id: string) => `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`;

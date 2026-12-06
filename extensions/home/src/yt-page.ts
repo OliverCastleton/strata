@@ -29,11 +29,20 @@ import {
   setCategory,
   stale,
   views,
+  ACCOUNT_PAGES,
+  initialData,
+  items as pageItems,
+  playlists as pagePlaylists,
+  playlistUrl,
+  signedOut,
+  type Item,
+  type PlaylistInfo,
   type Channel,
   type FeedCache,
   type Video,
   type YtPrefs,
 } from "./yt";
+import { NOW_KEY, clock, type NowPlaying, type QueueItem } from "./player";
 import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs } from "../../shared/ui";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -43,6 +52,7 @@ let chanFilter = ""; // channel chip on a category page
 let listFilter = ALL; // which channels the drawer lists
 let since = 0; // previous visit, for the "New" badge
 let loading = 0;
+let catVideos: Video[] = [];
 
 async function save(p: YtPrefs): Promise<void> {
   prefs = p;
@@ -154,16 +164,17 @@ function renderHome(): void {
 
 // ---------------------------------------------------------------- category page
 
-function card(v: Video, now: Date): HTMLElement {
+function card(v: Video, now: Date, list: Video[], index: number): HTMLElement {
   return h(
     "a",
-    { className: "yt-card", href: v.url, title: v.title },
+    { className: "yt-card", href: v.url, title: v.title, dataset: { vid: v.id } },
     h(
       "div",
       { className: "yt-thumb" },
       h("img", { src: thumb(v.id), alt: "", loading: "lazy", referrerPolicy: "no-referrer" }),
       isNew(v) ? h("span", { className: "yt-new", textContent: "New" }) : null,
       v.short ? h("span", { className: "yt-badge", textContent: "SHORT" }) : null,
+      v.short ? null : listenButton(() => listen(list.filter((x) => !x.short), list.filter((x) => !x.short).indexOf(v))),
     ),
     h("div", { className: "yt-title", textContent: v.title }),
     h(
@@ -199,7 +210,9 @@ function renderCat(cat: string): void {
 
   const vids = latest(videosOf(chans), { hideShorts: prefs.hideShorts, limit: 90, channel: chanFilter || undefined });
   const now = new Date();
-  $("grid").replaceChildren(...vids.map((v) => card(v, now)));
+  $("grid").replaceChildren(...vids.map((v, i) => card(v, now, vids, i)));
+  catVideos = vids;
+  $<HTMLButtonElement>("cat-listen").disabled = !vids.some((v) => !v.short);
   const none = $("cat-none");
   none.hidden = vids.length > 0 || loading > 0;
   none.replaceChildren();
@@ -217,6 +230,122 @@ function setChan(id: string): void {
   chanFilter = id;
   render();
   scrollTo({ top: 0 });
+}
+
+// ---------------------------------------------------------------- your account
+
+type Loaded = { items: Item[]; lists: PlaylistInfo[]; title?: string; error?: string; signedOut?: boolean };
+const accountCache = new Map<string, Promise<Loaded>>();
+
+async function loadPage(url: string): Promise<Loaded> {
+  try {
+    const r = await fetch(url, { credentials: "include", cache: "no-store" });
+    if (!r.ok) return { items: [], lists: [], error: `YouTube answered ${r.status}.` };
+    const html = await r.text();
+    const data = initialData(html);
+    if (!data) return { items: [], lists: [], error: "Couldn't read this page. YouTube may have changed it.", signedOut: signedOut(html) };
+    const title = html.match(/<meta property="og:title" content="([^"]*)"/)?.[1];
+    return { items: pageItems(data), lists: pagePlaylists(data), title, signedOut: signedOut(html) };
+  } catch (e) {
+    return { items: [], lists: [], error: `Couldn't reach YouTube (${(e as Error).message}).` };
+  }
+}
+
+function load(url: string, force = false): Promise<Loaded> {
+  if (force || !accountCache.has(url)) accountCache.set(url, loadPage(url));
+  return accountCache.get(url)!;
+}
+
+function itemCard(it: Item, list: Item[], index: number, playlist?: string): HTMLElement {
+  const href = playlist ? `${it.url}&list=${encodeURIComponent(playlist)}&index=${index + 1}` : it.url;
+  const a = h(
+    "a",
+    { className: "yt-card", href, title: it.title, dataset: { vid: it.id } },
+    h(
+      "div",
+      { className: "yt-thumb" },
+      h("img", { src: thumb(it.id), alt: "", loading: "lazy", referrerPolicy: "no-referrer" }),
+      it.short ? h("span", { className: "yt-badge", textContent: "SHORT" }) : it.meta[0] && /^\d+:\d/.test(it.meta[0]) ? h("span", { className: "yt-badge", textContent: it.meta[0] }) : null,
+      listenButton(() => listen(list, index, playlist)),
+    ),
+    h("div", { className: "yt-title", textContent: it.title }),
+    h(
+      "div",
+      { className: "yt-meta" },
+      it.channel ? h("span", { className: "yt-chan", textContent: it.channel }) : null,
+      ...it.meta.filter((m) => !/^\d+:\d/.test(m)).map((m) => h("span", { textContent: m })),
+    ),
+  );
+  return a;
+}
+
+function playlistCard(p: PlaylistInfo): HTMLElement {
+  return h(
+    "a",
+    { className: "yt-card", href: `#list=${p.id}`, title: p.title },
+    h(
+      "div",
+      { className: "yt-thumb" },
+      p.thumb ? h("img", { src: p.thumb, alt: "", loading: "lazy", referrerPolicy: "no-referrer" }) : null,
+      p.count ? h("span", { className: "yt-badge", textContent: p.count }) : null,
+    ),
+    h("div", { className: "yt-title", textContent: p.title }),
+  );
+}
+
+let acctToken = 0;
+
+async function renderAccount(route: { page: "history" | "wl" | "playlists" } | { list: string }): Promise<void> {
+  const token = ++acctToken;
+  const isList = "list" in route;
+  const listId = isList ? route.list : route.page === "wl" ? "WL" : "";
+  const url = isList ? playlistUrl(route.list) : ACCOUNT_PAGES[route.page].url;
+  const title = isList ? "Playlist" : ACCOUNT_PAGES[route.page].title;
+  $("acct-title").textContent = title;
+  $("acct-count").textContent = "";
+  $<HTMLAnchorElement>("acct-open").href = url;
+  $("acct-play").hidden = true;
+  $("acct-grid").replaceChildren();
+  $("pl-grid").replaceChildren();
+  const note = $("acct-note");
+  note.hidden = false;
+  note.textContent = "Loading from your YouTube account…";
+  document.title = `${title} · YouTube`;
+
+  const got = await load(url);
+  if (token !== acctToken) return; // the person moved on
+  if (isList && got.title) {
+    $("acct-title").textContent = got.title;
+    document.title = `${got.title} · YouTube`;
+  }
+  const showLists = !isList && route.page === "playlists";
+  const count = showLists ? got.lists.length : got.items.length;
+  if (!count) {
+    note.replaceChildren();
+    if (got.signedOut) {
+      note.append(
+        h("p", { textContent: "You're not signed in to YouTube in this profile, so there's nothing to show here." }),
+        h("a", { className: "st-btn st-btn-primary", href: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2Ffeed%2Fhistory", textContent: "Sign in to YouTube" }),
+      );
+    } else if (got.error) {
+      note.append(h("p", { textContent: got.error }), h("a", { href: url, textContent: "Open it on YouTube instead" }));
+    } else note.append(h("p", { textContent: showLists ? "No playlists yet." : "Nothing here yet." }));
+    return;
+  }
+  note.hidden = true;
+  $("acct-count").textContent = showLists ? plural(count, "playlist") : plural(count, "video");
+  if (showLists) {
+    $("pl-grid").replaceChildren(...got.lists.map(playlistCard));
+    return;
+  }
+  $("acct-grid").replaceChildren(...got.items.map((it, i) => itemCard(it, got.items, i, listId || undefined)));
+  const play = $<HTMLAnchorElement>("acct-play");
+  play.hidden = false;
+  play.textContent = "Listen";
+  play.onclick = (e) => {
+    e.preventDefault();
+    listen(got.items, 0, listId || undefined);
+  };
 }
 
 // ---------------------------------------------------------------- sorting
@@ -260,6 +389,78 @@ function renderSort(): void {
 async function assign(channelId: string, cat: string | undefined): Promise<void> {
   await save({ ...prefs, channels: setCategory(prefs.channels, channelId, cat) });
   render();
+}
+
+// ---------------------------------------------------------------- listen bar
+
+const SVG = (d: string, size = 16) => {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  return t.content.firstChild as SVGSVGElement;
+};
+const PLAY = '<path d="M8 5.5v13l10.5-6.5z"/>';
+const PAUSE = '<rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/>';
+const NEXT = '<path d="M6 6v12l8.5-6zM16 6h2.2v12H16z"/>';
+const PREV = '<path d="M18 6v12l-8.5-6zM5.8 6H8v12H5.8z"/>';
+
+function listenButton(onClick: () => void): HTMLButtonElement {
+  const b = h("button", { type: "button", className: "yt-listen", title: "Listen from here" }, SVG(PLAY, 12), "Listen");
+  b.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick();
+  });
+  return b;
+}
+
+function listen(list: { id: string; title: string; channel: string; short?: boolean }[], index: number, playlist?: string): void {
+  const items: QueueItem[] = list.map((v) => ({ id: v.id, title: v.title, channel: v.channel }));
+  if (!items.length) return;
+  void chrome.runtime.sendMessage({ type: "listen", items, index: Math.max(0, index), list: playlist });
+}
+
+const control = (action: "toggle" | "next" | "prev" | "seek", value?: number) => void chrome.runtime.sendMessage({ type: "control", action, value });
+let seeking = false;
+
+function renderBar(now: NowPlaying | null): void {
+  $("bar").hidden = !now;
+  document.body.classList.toggle("has-bar", !!now);
+  document.querySelectorAll(".yt-card.is-playing").forEach((e) => e.classList.remove("is-playing"));
+  if (!now) return;
+  document.querySelectorAll(`.yt-card[data-vid="${CSS.escape(now.videoId)}"]`).forEach((e) => e.classList.add("is-playing"));
+  $<HTMLImageElement>("bar-thumb").src = thumb(now.videoId);
+  $("bar-title").textContent = now.title || "Loading…";
+  $("bar-title").title = now.title;
+  $("bar-sub").textContent = [now.channel, now.total > 1 ? `${now.index + 1} of ${now.total}` : ""].filter(Boolean).join(" · ");
+  $("bar-play").replaceChildren(SVG(now.paused ? PLAY : PAUSE, 18));
+  $<HTMLButtonElement>("bar-prev").disabled = now.index <= 0 && now.current < 3;
+  $<HTMLButtonElement>("bar-next").disabled = now.index >= now.total - 1;
+  $("bar-cur").textContent = clock(now.current);
+  $("bar-dur").textContent = clock(now.duration);
+  const seek = $<HTMLInputElement>("bar-seek");
+  seek.max = String(Math.max(1, Math.floor(now.duration)));
+  if (!seeking) seek.value = String(Math.floor(now.current));
+}
+
+async function initBar(): Promise<void> {
+  $("bar-prev").append(SVG(PREV));
+  $("bar-next").append(SVG(NEXT));
+  $("bar-stop").append(icon("close", 14));
+  $("bar-play").addEventListener("click", () => control("toggle"));
+  $("bar-next").addEventListener("click", () => control("next"));
+  $("bar-prev").addEventListener("click", () => control("prev"));
+  $("bar-show").addEventListener("click", () => void chrome.runtime.sendMessage({ type: "show" }));
+  $("bar-stop").addEventListener("click", () => void chrome.runtime.sendMessage({ type: "stop" }));
+  const seek = $<HTMLInputElement>("bar-seek");
+  seek.addEventListener("input", () => (seeking = true));
+  seek.addEventListener("change", () => {
+    seeking = false;
+    control("seek", Number(seek.value));
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "session" && changes[NOW_KEY]) renderBar((changes[NOW_KEY].newValue as NowPlaying | null) ?? null);
+  });
+  renderBar(((await chrome.storage.session.get(NOW_KEY))[NOW_KEY] as NowPlaying | undefined) ?? null);
 }
 
 // ---------------------------------------------------------------- drawer
@@ -452,6 +653,7 @@ async function settingsMenu(): Promise<void> {
   const r = $("settings").getBoundingClientRect();
   openMenu(r.right - 260, r.bottom + 6, [
     { label: "Open this page for youtube.com", checked: prefs.replace, action: () => void setReplace(!prefs.replace) },
+    { label: "Keep playing in the background", checked: prefs.background, action: () => void save({ ...prefs, background: !prefs.background }) },
     { label: "Hide Shorts", checked: prefs.hideShorts, action: () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(render) },
     { label: "Edit categories", action: () => openDrawer(true, "categories") },
     { label: "YouTube's own homepage", action: () => (location.href = "https://www.youtube.com/?app=desktop") },
@@ -470,18 +672,25 @@ let lastView = "";
 
 function render(): void {
   const route = parseRoute(location.hash);
-  const key = route.view === "cat" ? `cat:${route.cat}` : route.view;
+  const key = route.view === "cat" ? `cat:${route.cat}` : route.view === "account" ? `you:${route.page}` : route.view === "playlist" ? `list:${route.list}` : route.view;
   const changed = key !== lastView;
   if (changed && route.view === "cat") chanFilter = "";
   $("home").hidden = route.view !== "home";
   $("cat").hidden = route.view !== "cat";
   $("sort").hidden = route.view !== "sort";
+  $("acct").hidden = route.view !== "account" && route.view !== "playlist";
   document.body.classList.toggle("is-home", route.view === "home");
+  document.querySelectorAll<HTMLAnchorElement>(".yt-you a").forEach((a) => {
+    const on = (route.view === "account" && a.dataset.you === route.page) || (route.view === "playlist" && a.dataset.you === "playlists");
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
   if (route.view === "home") {
     document.title = "YouTube";
     renderHome();
   } else if (route.view === "cat") renderCat(route.cat);
-  else renderSort();
+  else if (route.view === "sort") renderSort();
+  else if (changed) void renderAccount(route.view === "account" ? { page: route.page } : { list: route.list });
   if (!$("drawer").hidden) {
     renderChannels();
     if (!$("tab-categories").hidden) renderCategories();
@@ -513,7 +722,7 @@ async function main(): Promise<void> {
   $("settings").append(icon("settings", 16));
   $("drawer-close").append(icon("close", 14));
   $("down-icon").append(icon("chevron", 18));
-  for (const id of ["back", "back-sort"]) {
+  for (const id of ["back", "back-sort", "back-acct"]) {
     const ic = icon("right", 16);
     ic.style.transform = "rotate(180deg)";
     $(id).append(ic);
@@ -527,7 +736,15 @@ async function main(): Promise<void> {
     });
   }
   $("down").addEventListener("click", () => $("cats-wrap").scrollIntoView({ behavior: "smooth" }));
-  $("refresh").addEventListener("click", () => void refresh(true));
+  $("refresh").addEventListener("click", () => {
+    const r = parseRoute(location.hash);
+    if (r.view === "account" || r.view === "playlist") {
+      accountCache.clear();
+      lastView = "";
+      render();
+    } else void refresh(true);
+  });
+  $("cat-listen").addEventListener("click", () => listen(catVideos.filter((v) => !v.short), 0));
   $("channels-btn").addEventListener("click", () => openDrawer($("drawer").hidden === true, "channels"));
   $("drawer-close").addEventListener("click", () => openDrawer(false));
   document.querySelectorAll<HTMLButtonElement>(".yt-tabs button").forEach((b) =>
@@ -576,6 +793,7 @@ async function main(): Promise<void> {
 
   render();
   if (parseRoute(location.hash).view === "home") queryInput("search").focus();
+  await initBar();
   await refresh();
 }
 

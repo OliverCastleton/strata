@@ -9,7 +9,8 @@
     "sessions",
     "storage",
     "favicon",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "scripting"
   ],
   "chrome_url_overrides": {
     "newtab": "newtab.html"

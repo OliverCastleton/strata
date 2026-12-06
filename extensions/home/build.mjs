@@ -14,7 +14,7 @@ const common = { bundle: true, target: "chrome116", outdir: "dist", logLevel: "i
 const builds = [
   { ...common, entryPoints: ["src/newtab.ts", "src/yt-page.ts", "src/background.ts"], format: "esm" },
   // Content scripts can't be modules.
-  { ...common, entryPoints: ["src/yt-content.ts"], format: "iife" },
+  { ...common, entryPoints: ["src/yt-content.ts", "src/yt-bg.ts"], format: "iife" },
 ];
 for (const options of builds) {
   if (watch) await (await esbuild.context(options)).watch();

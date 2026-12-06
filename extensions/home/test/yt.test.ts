@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ALL, DEFAULT_CATEGORIES, UNSORTED, addCategory, channelsIn, moveCategory, parseRoute, removeCategory, renameCategory, setCategory, addChannels, ago, channelFromPage, normalizeYt, pool, stale, isYouTubeHome, latest, parseChannelInput, parseFeed, parseTakeoutCsv, views } from "../src/yt";
+import historyJson from "./fixtures/history.json";
+import wlJson from "./fixtures/wl.json";
+import playlistsJson from "./fixtures/playlists.json";
+import { initialData, items, playlists, signedOut, ALL, DEFAULT_CATEGORIES, UNSORTED, addCategory, channelsIn, moveCategory, parseRoute, removeCategory, renameCategory, setCategory, addChannels, ago, channelFromPage, normalizeYt, pool, stale, isYouTubeHome, latest, parseChannelInput, parseFeed, parseTakeoutCsv, views } from "../src/yt";
 
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
@@ -86,7 +89,7 @@ describe("prefs and cache", () => {
   const a = { id: "UC" + "a".repeat(22), title: "beta" };
   const b = { id: "UC" + "b".repeat(22), title: "Alpha" };
   it("normalizes with safe defaults", () => {
-    expect(normalizeYt(undefined)).toEqual({ channels: [], categories: DEFAULT_CATEGORIES, hideShorts: true, replace: true, lastVisit: 0 });
+    expect(normalizeYt(undefined)).toEqual({ channels: [], categories: DEFAULT_CATEGORIES, hideShorts: true, replace: true, background: true, lastVisit: 0 });
     const p = normalizeYt({ channels: [a, { id: "nope", title: "x" }, b, a], hideShorts: false });
     expect(p.channels.map((c) => c.title)).toEqual(["Alpha", "beta"]);
     expect(p.hideShorts).toBe(false);
@@ -152,5 +155,40 @@ describe("categories", () => {
     expect(parseRoute("")).toEqual({ view: "home" });
     expect(parseRoute("#c=f1")).toEqual({ view: "cat", cat: "f1" });
     expect(parseRoute("#c=unsorted")).toEqual({ view: "sort" });
+    expect(parseRoute("#you=history")).toEqual({ view: "account", page: "history" });
+    expect(parseRoute("#list=WL")).toEqual({ view: "account", page: "wl" });
+    expect(parseRoute("#list=PLabc_-1")).toEqual({ view: "playlist", list: "PLabc_-1" });
+  });
+});
+
+const FIXTURES: Record<string, unknown> = { history: historyJson, wl: wlJson, playlists: playlistsJson };
+const page = (name: string, loggedIn = true) =>
+  `<html><script>var ytcfg={"LOGGED_IN":${loggedIn}};</script><script nonce="x">var ytInitialData = ${JSON.stringify(FIXTURES[name])};</script><script>var x = "}";</script></html>`;
+
+describe("your account pages", () => {
+  it("extracts ytInitialData, including braces inside strings", () => {
+    expect(initialData('<script>var ytInitialData = {"a":"}{","b":{"c":1}};</script>')).toEqual({ a: "}{", b: { c: 1 } });
+    expect(initialData("<html></html>")).toBeNull();
+  });
+  it("reads history in order, lockups and old renderers, Shorts, no duplicates", () => {
+    const h = items(initialData(page("history")));
+    expect(h.map((i) => i.id)).toEqual(["hist0000001", "hist0000002", "short000001", "hist0000003", "hist0000004"]);
+    expect(h[0]).toMatchObject({ title: "Monaco onboard lap, explained", channel: "Pit Wall", meta: ["14:02", "1.2M views", "3 days ago"], short: false });
+    expect(h[2]).toMatchObject({ short: true, url: "https://www.youtube.com/shorts/short000001" });
+    expect(h[3]).toMatchObject({ channel: "Tri Lab", meta: ["32:10", "120K views"] });
+  });
+  it("reads a playlist", () => {
+    const w = items(initialData(page("wl")));
+    expect(w.length).toBe(4);
+    expect(w[1]).toMatchObject({ id: "wl000000001", title: "CNC router build, part 3", channel: "Bench Lab", meta: ["22:05"] });
+  });
+  it("reads your playlists", () => {
+    const p = playlists(initialData(page("playlists")));
+    expect(p.map((x) => x.title)).toEqual(["Watch later", "Liked videos", "Ironman prep", "Focus music"]);
+    expect(p[2]).toMatchObject({ id: "PLtrain0000000000000000000000000001", count: "23 videos", thumb: "https://i.ytimg.com/vi/hist0000003/hqdefault.jpg" });
+  });
+  it("notices a signed-out page", () => {
+    expect(signedOut(page("history", false))).toBe(true);
+    expect(signedOut(page("history"))).toBe(false);
   });
 });

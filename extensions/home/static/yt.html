@@ -10,12 +10,20 @@
 </head>
 <body>
   <header class="yt-top">
-    <a class="yt-brand" href="#" title="Categories"><span id="mark"></span><span>YouTube</span><span class="st-chip">Strata</span></a>
+    <div class="yt-left">
+      <a class="yt-brand" href="#" title="Categories"><span id="mark"></span><span>YouTube</span><span class="st-chip">Strata</span></a>
+      <nav class="yt-you" aria-label="Your YouTube">
+        <a href="#you=history" data-you="history">History</a>
+        <a href="#you=wl" data-you="wl">Watch later</a>
+        <a href="#you=playlists" data-you="playlists">Playlists</a>
+      </nav>
+    </div>
     <form class="st-hero-search yt-search" id="search-top" role="search">
       <span class="yt-search-icon"></span>
       <input type="text" name="q" autocomplete="off" spellcheck="false" placeholder="Search YouTube" aria-label="Search YouTube">
     </form>
     <div class="yt-actions">
+      <a class="st-btn st-btn-quiet yt-open" id="open-yt" href="https://www.youtube.com/?app=desktop" title="YouTube's own homepage">Open YouTube</a>
       <button type="button" class="st-iconbtn" id="refresh" title="Refresh" aria-label="Refresh"></button>
       <button type="button" class="st-btn" id="channels-btn">Channels</button>
       <button type="button" class="st-iconbtn" id="settings" title="Settings" aria-label="Settings"></button>
@@ -43,11 +51,28 @@
       <a class="st-iconbtn" href="#" id="back" title="Categories" aria-label="Back to categories"></a>
       <h1 id="cat-name"></h1>
       <span class="st-muted" id="cat-count"></span>
+      <span class="st-grow"></span>
+      <button type="button" class="st-btn st-btn-primary" id="cat-listen">Listen</button>
     </div>
     <nav class="yt-filters" id="filters" aria-label="Filter by channel"></nav>
     <div class="yt-status st-muted" id="status" hidden></div>
     <div class="yt-none st-muted" id="cat-none" hidden></div>
     <section class="yt-grid" id="grid" aria-label="Latest videos"></section>
+  </section>
+
+  <!-- History, Watch later, Playlists and single playlists, from your signed-in YouTube. -->
+  <section id="acct" hidden>
+    <div class="yt-head">
+      <a class="st-iconbtn" href="#" id="back-acct" title="Categories" aria-label="Back to categories"></a>
+      <h1 id="acct-title"></h1>
+      <span class="st-muted" id="acct-count"></span>
+      <span class="st-grow"></span>
+      <a class="st-btn st-btn-primary" id="acct-play" hidden>Play all</a>
+      <a class="st-btn" id="acct-open">Open on YouTube</a>
+    </div>
+    <div class="yt-none st-muted" id="acct-note" hidden></div>
+    <section class="yt-grid" id="acct-grid" aria-label="Videos"></section>
+    <section class="yt-grid yt-plgrid" id="pl-grid" aria-label="Playlists"></section>
   </section>
 
   <!-- Sorting unsorted channels into categories. -->
@@ -60,6 +85,27 @@
     <p class="yt-sort-hint st-muted">Pick a category for each channel. You can change it later in Channels.</p>
     <div class="yt-sort" id="sort-list"></div>
   </section>
+
+  <!-- Listen bar: the queue plays in a YouTube tab; this controls it. -->
+  <div class="yt-bar" id="bar" hidden>
+    <img id="bar-thumb" alt="">
+    <div class="yt-bar-text">
+      <div class="yt-bar-title" id="bar-title"></div>
+      <div class="yt-bar-sub" id="bar-sub"></div>
+    </div>
+    <div class="yt-bar-controls">
+      <button type="button" class="st-iconbtn" id="bar-prev" title="Previous" aria-label="Previous"></button>
+      <button type="button" class="yt-bar-play" id="bar-play" title="Play or pause" aria-label="Play or pause"></button>
+      <button type="button" class="st-iconbtn" id="bar-next" title="Next" aria-label="Next"></button>
+    </div>
+    <div class="yt-bar-progress">
+      <span id="bar-cur">0:00</span>
+      <input type="range" id="bar-seek" min="0" max="100" step="1" value="0" aria-label="Position">
+      <span id="bar-dur">0:00</span>
+    </div>
+    <button type="button" class="st-btn yt-bar-show" id="bar-show">Show video</button>
+    <button type="button" class="st-iconbtn" id="bar-stop" title="Stop and close the player" aria-label="Stop"></button>
+  </div>
 
   <aside class="st-panel yt-drawer" id="drawer" hidden aria-label="Channels and categories">
     <div class="st-panel-head">
