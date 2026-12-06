@@ -1,14 +1,15 @@
 // Runs on youtube.com.
 // 1. The network rule (rules/youtube-home.json) catches the homepage when it is
 //    loaded; this catches YouTube's in-page navigation to it (logo, Home).
-// 2. Distraction-free switches (unhook.ts): marks <html> for static/unhook.css,
-//    opens Shorts in the normal player and keeps autoplay off.
+// 2. Distraction-free YouTube (unhook.ts): marks <html> for static/unhook.css,
+//    keeps autoplay off and opens Shorts in the normal player. Suggested videos
+//    stay hidden; YouTube's own homepage offers "Show suggestions for 1 hour".
 // 3. In the listen bar's player tab, it reports what's playing and obeys
 //    play/pause/next/previous/seek from Strata's YouTube page.
 
 import { YT_KEY, isYouTubeHome, normalizeYt } from "./yt";
 import type { NowPlaying, ToBackground, ToPlayer } from "./player";
-import { UNHOOK_KEY, hideTokens, normalizeUnhook, shortsRedirect, type Unhook } from "./unhook";
+import { SHOW_FOR_MIN, UNHOOK_KEY, hideTokens, normalizeUnhook, shortsRedirect, showSuggestions, suggestionsShown, untilText, type Unhook } from "./unhook";
 
 const page = chrome.runtime.getURL("yt.html");
 
@@ -90,19 +91,64 @@ async function player(): Promise<void> {
 // ---------------------------------------------------------------- distraction-free
 
 let unhook: Unhook = normalizeUnhook(undefined);
+const hidingSuggestions = () => !suggestionsShown(unhook, Date.now());
 
 function applyUnhook(): void {
-  const tokens = hideTokens(unhook);
-  if (tokens) document.documentElement.dataset.strataHide = tokens;
-  else delete document.documentElement.dataset.strataHide;
+  const tokens = hideTokens(unhook, Date.now());
+  if (document.documentElement.dataset.strataHide !== tokens) document.documentElement.dataset.strataHide = tokens;
   const to = shortsRedirect(location.href, unhook);
   if (to) location.replace(to);
+  suggestBar();
 }
 
 function autoplayOff(): void {
-  if (!unhook.on || !unhook.hide.autoplay) return;
+  if (!hidingSuggestions()) return;
   const t = document.querySelector<HTMLElement>('.ytp-autonav-toggle-button[aria-checked="true"]');
   if (t) t.click();
+}
+
+const saveUnhook = (u: Unhook) => chrome.storage.local.set({ [UNHOOK_KEY]: u });
+
+/** On YouTube's own homepage: say why the feed is empty, and offer it for a while. */
+function suggestBar(): void {
+  const onHome = location.pathname === "/" || location.pathname === "";
+  let bar = document.getElementById("strata-suggest");
+  if (!onHome && !(bar && !hidingSuggestions())) {
+    bar?.remove();
+    return;
+  }
+  if (!document.body) return;
+  const key = `${hidingSuggestions()}|${unhook.suggestionsUntil}`;
+  if (bar && bar.dataset.key === key) return;
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "strata-suggest";
+    document.body.append(bar);
+  }
+  const btn = (label: string, quiet: boolean, fn: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (quiet) b.className = "is-quiet";
+    b.addEventListener("click", fn);
+    return b;
+  };
+  bar.dataset.key = key;
+  const text = document.createElement("span");
+  if (hidingSuggestions()) {
+    bar.className = "";
+    text.innerHTML = "<b>Suggested videos are hidden.</b> Search, or open your subscriptions.";
+    bar.replaceChildren(
+      text,
+      ...SHOW_FOR_MIN.slice()
+        .reverse()
+        .map((m, i) => btn(m === 60 ? "Show suggestions for 1 hour" : `${m} min`, i > 0, () => void saveUnhook(showSuggestions(unhook, m, Date.now())))),
+    );
+  } else {
+    bar.className = "is-on";
+    text.textContent = `Suggestions on until ${untilText(unhook.suggestionsUntil)}`;
+    bar.replaceChildren(text, btn("Hide now", false, () => void saveUnhook(showSuggestions(unhook, 0, Date.now()))));
+  }
 }
 
 async function distractionFree(): Promise<void> {
@@ -116,6 +162,7 @@ async function distractionFree(): Promise<void> {
     }
   });
   document.addEventListener("yt-navigate-finish", applyUnhook);
+  document.addEventListener("DOMContentLoaded", applyUnhook);
   // A click on a Shorts link goes straight to the normal player.
   document.addEventListener(
     "click",
@@ -130,7 +177,11 @@ async function distractionFree(): Promise<void> {
     },
     true,
   );
-  setInterval(autoplayOff, 2000);
+  // Keeps autoplay off, and hides suggestions again when their time is up.
+  setInterval(() => {
+    applyUnhook();
+    autoplayOff();
+  }, 2000);
 }
 
 void redirect();

@@ -1,14 +1,35 @@
 /* Distraction-free YouTube, driven by <html data-strata-hide="…"> (see src/unhook.ts). */
-html[data-strata-hide~="related"] #secondary #related,
-html[data-strata-hide~="related"] ytd-watch-next-secondary-results-renderer,
-html[data-strata-hide~="related"] ytm-item-section-renderer[section-identifier="related-items"] { display: none !important; }
+/* Suggested videos: always hidden unless shown for a while from YouTube's homepage or the popup. */
+html[data-strata-hide~="suggestions"] #secondary #related,
+html[data-strata-hide~="suggestions"] ytd-watch-next-secondary-results-renderer,
+html[data-strata-hide~="suggestions"] ytm-item-section-renderer[section-identifier="related-items"],
+html[data-strata-hide~="suggestions"] .ytp-ce-element,
+html[data-strata-hide~="suggestions"] .ytp-endscreen-content,
+html[data-strata-hide~="suggestions"] .ytp-fullscreen-grid,
+html[data-strata-hide~="suggestions"] .ytp-fullscreen-grid-stills-container,
+html[data-strata-hide~="suggestions"] .ytp-autonav-endscreen-countdown-overlay,
+html[data-strata-hide~="suggestions"] .ytp-upnext,
+html[data-strata-hide~="suggestions"] .videowall-endscreen,
+html[data-strata-hide~="suggestions"] .ytp-pause-overlay,
+html[data-strata-hide~="suggestions"] .ytp-suggested-action,
+html[data-strata-hide~="suggestions"] .ytp-autonav-toggle-button-container,
+html[data-strata-hide~="suggestions"] ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,
+html[data-strata-hide~="suggestions"] ytd-browse[page-subtype="home"] #chips-wrapper,
+html[data-strata-hide~="suggestions"] ytm-browse ytm-rich-grid-renderer,
+html[data-strata-hide~="suggestions"] ytd-guide-entry-renderer:has(a[href="/feed/trending"]),
+html[data-strata-hide~="suggestions"] ytd-guide-entry-renderer:has(a[href^="/feed/explore"]) { display: none !important; }
+/* The watch page keeps its width without the suggestions column. */
+html[data-strata-hide~="suggestions"] ytd-watch-flexy:not([theater]) #secondary:not(:has(ytd-playlist-panel-renderer:not([hidden]), ytd-live-chat-frame)) { display: none !important; }
 
-html[data-strata-hide~="endscreen"] .ytp-ce-element,
-html[data-strata-hide~="endscreen"] .ytp-endscreen-content,
-html[data-strata-hide~="endscreen"] .ytp-fullscreen-grid,
-html[data-strata-hide~="endscreen"] .ytp-autonav-endscreen-countdown-overlay,
-html[data-strata-hide~="endscreen"] .videowall-endscreen,
-html[data-strata-hide~="endscreen"] .ytp-pause-overlay { display: none !important; }
+/* The bar on YouTube's homepage (added by yt-content.ts). */
+#strata-suggest { position: fixed; z-index: 3000; top: 160px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 20px 24px; width: min(560px, calc(100% - 48px)); box-sizing: border-box;
+  border-radius: 14px; background: rgba(127, 127, 127, 0.1); font: 500 14px/1.4 Roboto, Arial, sans-serif; color: var(--yt-spec-text-primary, #0f0f0f); text-align: center; }
+#strata-suggest.is-on { top: auto; bottom: 20px; width: auto; padding: 8px 10px 8px 16px; background: #1f1f1f; color: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+#strata-suggest b { font-weight: 700; }
+#strata-suggest span { flex-basis: 100%; }
+#strata-suggest.is-on span { flex-basis: auto; }
+#strata-suggest button { height: 34px; padding: 0 16px; border: 0; border-radius: 17px; background: #e8a045; color: #1a1205; font: 600 13px Roboto, Arial, sans-serif; cursor: pointer; }
+#strata-suggest button.is-quiet { background: rgba(127, 127, 127, 0.18); color: inherit; }
 
 html[data-strata-hide~="shorts"] ytd-reel-shelf-renderer,
 html[data-strata-hide~="shorts"] ytd-rich-shelf-renderer[is-shorts],
