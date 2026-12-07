@@ -4,6 +4,9 @@
 import { forgetTab, noteUrl, pruneClosed, reconcile, replaceTab, tabChangedWindow } from "./model";
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
 import { allTabs, update } from "./store";
+import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
+import { isApplying, markBookmark, markGroup, syncIfOn, syncNow } from "./sync-worker";
+import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
@@ -77,3 +80,48 @@ chrome.alarms.onAlarm.addListener((a) => {
 });
 // A tab you leave starts its clock from now, not from the last minute tick.
 chrome.tabs.onActivated.addListener(() => void sleepTick());
+
+// ---------------------------------------------------------------- sync through Soros
+
+let soon: ReturnType<typeof setTimeout> | undefined;
+/** Sync a few seconds after the last change, so a burst of edits goes in one request. */
+function syncSoon(): void {
+  clearTimeout(soon);
+  soon = setTimeout(() => void syncIfOn(), 5_000);
+}
+
+const bookmarkChanged = (id: string) => {
+  if (isApplying()) return;
+  markBookmark(id);
+  syncSoon();
+};
+chrome.bookmarks.onCreated.addListener(() => !isApplying() && syncSoon());
+chrome.bookmarks.onChanged.addListener(bookmarkChanged);
+chrome.bookmarks.onMoved.addListener(bookmarkChanged);
+chrome.bookmarks.onRemoved.addListener(bookmarkChanged);
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (SYNC_KEY in changes) syncSoon();
+  const st = changes["strata.sidebar.state"];
+  if (!st || isApplying()) return;
+  const before = new Map((((st.oldValue as { saved?: SavedGroup[] } | undefined)?.saved ?? []) as SavedGroup[]).map((g) => [g.id, canon(g)]));
+  const after = new Map((((st.newValue as { saved?: SavedGroup[] } | undefined)?.saved ?? []) as SavedGroup[]).map((g) => [g.id, canon(g)]));
+  const touched = [...after].filter(([id, c]) => before.get(id) !== c).map(([id]) => id)
+    .concat([...before.keys()].filter((id) => !after.has(id)));
+  if (!touched.length) return;
+  touched.forEach(markGroup);
+  syncSoon();
+});
+
+chrome.alarms.create("sync", { periodInMinutes: 5 });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "sync") void syncIfOn();
+});
+chrome.runtime.onStartup.addListener(() => syncSoon());
+
+chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
+  if (msg?.type !== SYNC_NOW) return false;
+  syncNow().then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
+  return true;
+});

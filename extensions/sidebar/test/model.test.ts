@@ -216,6 +216,17 @@ describe("normalizeState", () => {
 });
 
 import { applyOps } from "../src/ops";
+import { putSaved } from "../src/model";
+
+describe("synced saved groups", () => {
+  it("adds or replaces by id, newest first", () => {
+    const g = (id: string, savedAt: number, name = id) => ({ id, savedAt, root: { name, color: "blue" as const, tabs: [], children: [] } });
+    let s: State = { ...emptyState(), saved: [g("a", 1), g("b", 3)] };
+    s = putSaved(s, g("c", 2));
+    s = putSaved(s, g("a", 5, "renamed"));
+    expect(s.saved.map((x) => `${x.id}:${x.root.name}`)).toEqual(["a:renamed", "b:b", "c:c"]);
+  });
+});
 
 describe("applyOps", () => {
   it("applies a batch in order", () => {

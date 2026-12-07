@@ -1,15 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Strata Sidebar",
-  "version": "0.2.0",
-  "description": "Vertical tabs with nested groups, renamed tabs and saved groups.",
+  "version": "0.3.0",
+  "description": "Vertical tabs with nested groups, renamed tabs and saved groups, synced through Soros.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabs",
     "storage",
     "sidePanel",
     "favicon",
-    "alarms"
+    "alarms",
+    "bookmarks"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -17,6 +23,10 @@
   },
   "side_panel": {
     "default_path": "panel.html"
+  },
+  "options_ui": {
+    "page": "sync.html",
+    "open_in_tab": true
   },
   "action": {
     "default_title": "Strata Sidebar",

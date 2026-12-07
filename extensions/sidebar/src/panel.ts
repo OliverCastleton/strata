@@ -350,6 +350,7 @@ async function skinMenu(x: number, y: number): Promise<void> {
         ...(sleepPrefs.never.length ? [{ sep: true } as MenuEntry, { head: "Never sleep" } as MenuEntry, ...sleepPrefs.never.map((h): MenuEntry => ({ label: h, checked: true, action: () => void saveSleep(toggleNever(sleepPrefs, h)) }))] : []),
       ],
     },
+    { label: "Sync bookmarks and groups…", icon: "reset", action: () => void chrome.runtime.openOptionsPage() },
   ]);
 }
 

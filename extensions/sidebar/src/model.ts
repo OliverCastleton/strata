@@ -475,6 +475,13 @@ export function deleteSaved(state: State, savedId: string): State {
   return s;
 }
 
+/** A saved group from another browser (sync): add it, or replace the one with the same id. Newest first. */
+export function putSaved(state: State, group: SavedGroup): State {
+  const s = clone(state);
+  s.saved = [...s.saved.filter((x) => x.id !== group.id), group].sort((a, b) => b.savedAt - a.savedAt);
+  return s;
+}
+
 export function countSavedTabs(node: SavedNode): number {
   return node.tabs.length + node.children.reduce((n, c) => n + countSavedTabs(c), 0);
 }
