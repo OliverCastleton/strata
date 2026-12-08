@@ -9,8 +9,10 @@ import { isApplying, markBookmark, markGroup, syncIfOn, syncNow } from "./sync-w
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 import { startUiSync } from "../../shared/ui-sync";
+import { startBrowserTheme } from "./browser-theme";
 
 startUiSync();
+startBrowserTheme();
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 

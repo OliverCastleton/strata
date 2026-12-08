@@ -14,6 +14,8 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 - Icons-only rail: hover it to peek at the full sidebar
 - Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header.
   The choice is shared: picking a skin here, on the new tab page, on the YouTube page or in Soros options changes all of them
+  and, in Strata builds, the browser's own frame, tabs and toolbar too (a theme picked by hand in the browser stays until
+  the skin changes)
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
 - Right-click a tab, group or saved group for every action
 - Groups and tab names survive a browser restart (tabs are re-matched by URL)
