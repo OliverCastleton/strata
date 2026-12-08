@@ -16,6 +16,14 @@ export const SYNC_NOW = "strata.sync.now";
 
 export type Kind = "bookmark" | "group";
 
+/**
+ * The kinds this build understands. Rows of any other kind (written by a newer Strata) are left alone:
+ * never applied, never kept in the base and never sent back as deleted, so an older build can't erase them.
+ */
+export const KNOWN_KINDS: readonly Kind[] = ["bookmark", "group"];
+export const isKnownKind = (k: unknown): k is Kind => (KNOWN_KINDS as readonly unknown[]).includes(k);
+const knownKey = (key: string) => isKnownKind(key.slice(0, key.indexOf(":")));
+
 export interface SyncSettings {
   server: string;
   token: string;
@@ -190,7 +198,7 @@ export function localChanges(items: Item[], state: SyncState, now: number): Chan
     if (state.base[key] !== canon(it.data)) out.push({ kind: it.kind, id: it.id, data: it.data, deleted: false, changed_at: when(key) });
   }
   for (const key of Object.keys(state.base)) {
-    if (seen.has(key)) continue;
+    if (seen.has(key) || !knownKey(key)) continue;
     const [kind, id] = splitKey(key);
     out.push({ kind, id, deleted: true, changed_at: when(key) });
   }
@@ -205,6 +213,7 @@ export function splitKey(key: string): [Kind, string] {
 /** Server rows that differ from what this browser already has (its own pushes come back equal and are skipped). */
 export function remoteToApply(rows: Row[], base: Record<string, string>): Row[] {
   return rows.filter((r) => {
+    if (!isKnownKind(r.kind)) return false;
     const have = base[itemKey(r.kind, r.id)];
     return r.deleted ? have !== undefined : have !== canon(r.data);
   });
@@ -212,15 +221,17 @@ export function remoteToApply(rows: Row[], base: Record<string, string>): Row[] 
 
 /** The base after a sync: pushed changes that the server kept, then everything applied from the server. */
 export function nextBase(base: Record<string, string>, pushed: Change[], ignored: string[], applied: Row[]): Record<string, string> {
-  const out = { ...base };
+  // Unknown kinds are dropped, including any an earlier build recorded.
+  const out = Object.fromEntries(Object.entries(base).filter(([k]) => knownKey(k)));
   const lost = new Set(ignored);
   for (const c of pushed) {
     const key = itemKey(c.kind, c.id);
-    if (lost.has(key)) continue;
+    if (lost.has(key) || !isKnownKind(c.kind)) continue;
     if (c.deleted) delete out[key];
     else out[key] = canon(c.data);
   }
   for (const r of applied) {
+    if (!isKnownKind(r.kind)) continue;
     const key = itemKey(r.kind, r.id);
     if (r.deleted) delete out[key];
     else out[key] = canon(r.data);

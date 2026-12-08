@@ -1,0 +1,43 @@
+/* Strata search skin: the sketch of how a results page should look.
+   This styles the mockup's own markup. The real skin has to map these rules onto
+   DuckDuckGo's page, which has different markup. Needs strata-tokens.css. */
+
+.st-serp { --serp-w: 632px; --serp-gap: 22px; height: 100%; display: flex; flex-direction: column; position: relative; }
+.st-serp.is-compact { --serp-gap: 10px; }
+.st-serp-head { flex: none; display: flex; align-items: center; gap: var(--st-space-6); padding: var(--st-space-6) var(--st-space-8) var(--st-space-4); }
+.st-serp-brand { flex: none; font-weight: 700; font-size: var(--st-fs-lg); letter-spacing: -0.01em; }
+.st-serp-q { flex: 0 1 520px; display: flex; align-items: center; gap: var(--st-space-4); height: 42px; padding: 0 var(--st-space-6); background: var(--st-field); border: var(--st-border-w) solid var(--st-border-strong); border-radius: var(--st-radius-pill); color: var(--st-text-3); box-shadow: var(--st-shadow-1); }
+.st-serp-q input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--st-text); font-size: var(--st-fs-lg); }
+.st-serp-tabs { flex: none; display: flex; align-items: center; gap: var(--st-space-2); padding: 0 var(--st-space-8); border-bottom: var(--st-border-w) solid var(--st-border); }
+.st-serp-tabs button { height: 36px; padding: 0 var(--st-space-5); color: var(--st-text-3); border-bottom: 2px solid transparent; }
+.st-serp-tabs button[aria-current="page"] { color: var(--st-text); border-bottom-color: var(--st-accent); font-weight: var(--st-fw-bold); }
+.st-serp-body { flex: 1 1 auto; min-height: 0; display: flex; align-items: flex-start; gap: 28px; padding: var(--st-space-6) 28px 0 var(--st-space-8); overflow: hidden; }
+.st-serp-main { flex: 0 1 var(--serp-w); min-width: 0; display: flex; flex-direction: column; gap: var(--serp-gap); }
+.st-serp-side { flex: 1 0 252px; max-width: 288px; display: flex; flex-direction: column; gap: var(--st-space-5); }
+
+.st-answer { display: flex; flex-direction: column; gap: var(--st-space-3); padding: var(--st-space-5) var(--st-space-6); border-radius: var(--st-radius-lg); background: var(--st-surface); border: var(--st-border-w) solid var(--st-border); line-height: 1.5; }
+.st-result { position: relative; display: flex; flex-direction: column; gap: 3px; }
+.st-serp.is-cards .st-result { padding: var(--st-space-4) var(--st-space-6); background: var(--st-surface); border: var(--st-border-w) solid var(--st-border); border-radius: var(--st-radius-lg); }
+.st-serp.is-cards .st-serp-main { gap: calc(var(--serp-gap) / 2); }
+.st-result-site { display: flex; align-items: center; gap: var(--st-space-4); min-height: 22px; font-size: var(--st-fs-sm); color: var(--st-text-2); }
+.st-result-url { color: var(--st-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.st-serp.no-urls .st-result-url { display: none; }
+.st-result h2 { font-size: 17px; font-weight: var(--st-fw-bold); line-height: 1.3; }
+[data-skin="basalt"] .st-result h2 { font-size: 14px; }
+.st-result h2 a { color: var(--st-text); text-decoration: none; }
+.st-result h2 a:hover { color: var(--st-accent-text); text-decoration: underline; }
+.st-result.is-visited h2 a { color: var(--st-text-3); }
+.st-result p { color: var(--st-text-2); line-height: 1.5; max-width: 600px; }
+.st-serp.is-compact .st-result p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-result-more { margin-left: auto; flex: none; width: 22px; height: 22px; }
+
+.st-box { display: flex; flex-direction: column; gap: var(--st-space-2); padding: var(--st-space-5); border-radius: var(--st-radius-lg); border: var(--st-border-w) solid var(--st-border); }
+.st-box.is-own { border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); }
+
+/* tune popover */
+.st-tune { position: absolute; z-index: 10; top: 66px; right: var(--st-space-5); width: 300px; display: flex; flex-direction: column; gap: var(--st-space-5); padding: var(--st-space-6); background: var(--st-raised); border: var(--st-border-w) solid var(--st-border-strong); border-radius: var(--st-radius-lg); box-shadow: var(--st-shadow-3); }
+.st-opt { display: flex; align-items: center; gap: var(--st-space-4); min-height: 30px; }
+.st-switch { flex: none; position: relative; width: 34px; height: 20px; border-radius: var(--st-radius-pill); background: var(--st-field); box-shadow: inset 0 0 0 1px var(--st-text-3); }
+.st-switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: var(--st-radius-pill); background: var(--st-text-3); }
+[data-skin] button.st-switch[aria-checked="true"] { background: var(--st-accent); box-shadow: none; }
+.st-switch[aria-checked="true"]::after { left: 18px; background: var(--st-on-accent); }
