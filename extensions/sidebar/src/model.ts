@@ -72,6 +72,8 @@ export interface TabInfo {
   pinned?: boolean;
   audible?: boolean;
   muted?: boolean;
+  /** Asleep: unloaded to save memory, reloads when opened. */
+  discarded?: boolean;
 }
 
 export function emptyState(): State {
@@ -272,6 +274,16 @@ export function forgetTab(state: State, tabId: number): State {
   return s;
 }
 
+/** A tab got a new id (Chromium does this when a tab is put to sleep): keep its group and title. */
+export function replaceTab(state: State, oldId: number, newId: number): State {
+  const m = state.tabs[key(oldId)];
+  if (!m || oldId === newId) return state;
+  const s = clone(state);
+  delete s.tabs[key(oldId)];
+  s.tabs[key(newId)] = m;
+  return s;
+}
+
 /** A tab moved to another window: it leaves its group, which belongs to the old window. */
 export function tabChangedWindow(state: State, tab: Pick<TabInfo, "id" | "url" | "windowId">): State {
   const gid = groupOf(state, tab.id);
@@ -460,6 +472,13 @@ export function saveGroup(state: State, id: GroupId, tabs: TabInfo[], savedId: s
 export function deleteSaved(state: State, savedId: string): State {
   const s = clone(state);
   s.saved = s.saved.filter((x) => x.id !== savedId);
+  return s;
+}
+
+/** A saved group from another browser (sync): add it, or replace the one with the same id. Newest first. */
+export function putSaved(state: State, group: SavedGroup): State {
+  const s = clone(state);
+  s.saved = [...s.saved.filter((x) => x.id !== group.id), group].sort((a, b) => b.savedAt - a.savedAt);
   return s;
 }
 

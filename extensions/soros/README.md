@@ -15,16 +15,19 @@ Soros Time inside Strata. It replaces Soros' own `browser-extension/` and adds b
 - **More time:** the block page can give 5 or 15 more minutes with a reason. It works at once, offline too,
   and is recorded in Soros as an override, like the phone's.
 - **Popup:** what you're doing now, Focus controls, and today's limits with how much is used.
+- **Side panel** (Ctrl+Shift+S, or the panel button in the popup):
+  - **Focus:** the same controls, plus the sites a session blocks.
+  - **Time:** today's computer, phone, on-task and distracted time, a week of bars, activities and top sites.
+  - **Assistant:** chat with Soros' AI (`/ai/chat`, the model your server routes to), with Soros' tools.
 
 The decisions follow the Soros Android Time app's `Engine.kt` (verdicts, limit windows, overrides).
 
-Not yet: the Soros side panel with the AI tools (planned next), and app limits (those are for the phone
-and computer).
+Not yet: app limits (those are for the phone and computer).
 
 ## Set up
 
 1. Create a token on the server:
-   `docker compose -f /srv/soros/compose.yaml exec core soros token create strata --scopes time:usage,time:read,time:write`
+   `docker compose -f /srv/soros/compose.yaml exec core soros token create strata --scopes time:usage,time:read,time:write,ai:chat` (drop ai:chat if you don't want the assistant)
    (`time:write` is only needed to start Focus sessions from the browser.)
 2. Install the extension: download `soros-for-strata.zip` from the
    [soros-extension-latest release](https://github.com/OliverCastleton/strata/releases/tag/soros-extension-latest)

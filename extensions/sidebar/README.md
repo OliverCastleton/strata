@@ -16,6 +16,13 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
 - Right-click a tab, group or saved group for every action
 - Groups and tab names survive a browser restart (tabs are re-matched by URL)
+- Tab sleep: tabs left in the background for 30 minutes (15 min to 4 h, or off: palette button > Tab sleep) are
+  unloaded to free memory and reload when you open them. Playing and pinned tabs stay awake, sites can be kept awake
+  from the tab menu, and a tab or a whole group can be put to sleep by hand. Sleeping tabs are greyed out.
+- Sync through your own Soros server (palette button > Sync bookmarks and groups): bookmarks and saved groups
+  stay the same in every Strata. Needs a Soros token with `browser:read,browser:write`. Syncs a few seconds after
+  a change and every 5 minutes; the newest edit of a bookmark wins and deletions sync too. The first sync on a
+  browser merges, matching bookmarks that already exist in the same folder instead of adding copies.
 
 Limits as an extension: the side panel's width is set by dragging its edge and
 it can't auto-expand on hover; Chromium's own tab strip stays visible. Both go

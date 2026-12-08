@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { batch, browserName, checkServer, siteOf, step, type TrackState } from "../src/tracking";
 import { category, decide, inWindow, limitText, localUseS, verdict, windows, type Limit, type Policy } from "../src/policy";
-import { clock, strata } from "../src/view";
+import { clock, strata, weekBars } from "../src/view";
 
 // Same cases as Soros' browser-extension/test.js, so the port behaves the same.
 describe("tracking (ported)", () => {
@@ -175,5 +175,23 @@ describe("view helpers", () => {
     expect(clock(31 * 60_000 + 12_000)).toBe("31:12");
     expect(clock(3_725_000)).toBe("1:02:05");
     expect(clock(-5)).toBe("0:00");
+  });
+});
+
+describe("week bars", () => {
+  it("scales to the busiest day and marks today", () => {
+    const bars = weekBars(
+      [
+        { day: "2026-11-30", screen_minutes: 60, computer_minutes: 60 },
+        { day: "2026-12-01", screen_minutes: 30, computer_minutes: 0 },
+        { day: "2026-12-02", future: true },
+      ],
+      "2026-12-01",
+    );
+    expect(bars.map((b) => [b.minutes, b.pct, b.today, b.future])).toEqual([
+      [120, 100, false, false],
+      [30, 25, true, false],
+      [0, 0, false, true],
+    ]);
   });
 });

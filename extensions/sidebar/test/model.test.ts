@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  replaceTab,
   assignTab,
   buildTree,
   countSavedTabs,
@@ -215,6 +216,17 @@ describe("normalizeState", () => {
 });
 
 import { applyOps } from "../src/ops";
+import { putSaved } from "../src/model";
+
+describe("synced saved groups", () => {
+  it("adds or replaces by id, newest first", () => {
+    const g = (id: string, savedAt: number, name = id) => ({ id, savedAt, root: { name, color: "blue" as const, tabs: [], children: [] } });
+    let s: State = { ...emptyState(), saved: [g("a", 1), g("b", 3)] };
+    s = putSaved(s, g("c", 2));
+    s = putSaved(s, g("a", 5, "renamed"));
+    expect(s.saved.map((x) => `${x.id}:${x.root.name}`)).toEqual(["a:renamed", "b:b", "c:c"]);
+  });
+});
 
 describe("applyOps", () => {
   it("applies a batch in order", () => {
@@ -227,5 +239,14 @@ describe("applyOps", () => {
     expect(Object.keys(s.groups)).toEqual(["b"]);
     expect(s.groups.b.parentId).toBeNull();
     expect(s.tabs["1"].groupId).toBe("b");
+  });
+});
+
+describe("sleeping tabs", () => {
+  it("keeps a tab's group and title when it gets a new id", () => {
+    const s0 = { ...emptyState(), tabs: { "5": { groupId: "g1", customTitle: "Inbox", url: "https://mail.x" } } };
+    const s1 = replaceTab(s0, 5, 77);
+    expect(s1.tabs).toEqual({ "77": { groupId: "g1", customTitle: "Inbox", url: "https://mail.x" } });
+    expect(replaceTab(s1, 1, 2)).toBe(s1);
   });
 });

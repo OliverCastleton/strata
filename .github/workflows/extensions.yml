@@ -1,0 +1,64 @@
+name: extensions
+
+# Bundle the extensions Strata ships with (Sidebar, Home, Soros for Strata,
+# uBlock Origin Lite) into strata-extensions.zip and publish it to the
+# "extensions-latest" release. The installers download it next to the browser,
+# so extension updates never need a browser rebuild. Runs weekly too, to pick
+# up new uBlock Origin Lite releases.
+on:
+  push:
+    branches: [main]
+    paths:
+      - extensions/**
+      - design/**
+      - scripts/bundle_extensions.sh
+      - .github/workflows/extensions.yml
+  pull_request:
+    paths:
+      - extensions/**
+      - design/**
+      - scripts/bundle_extensions.sh
+      - .github/workflows/extensions.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/bundle_extensions.sh
+      - name: Check every extension has a manifest
+        run: for d in sidebar home soros ubol; do test -f "out/strata-extensions/$d/manifest.json"; done
+      - name: Checksums
+        run: cd out && sha256sum strata-extensions.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-extensions
+          path: |
+            out/strata-extensions.zip
+            out/SHA256SUMS
+      - name: Publish extensions-latest
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Extensions bundled with Strata (built from ${GITHUB_SHA::7}):
+          $(cat out/strata-extensions/VERSIONS.txt)"
+          if gh release view extensions-latest >/dev/null 2>&1; then
+            gh release upload extensions-latest out/strata-extensions.zip out/SHA256SUMS --clobber
+            gh release edit extensions-latest --notes "$notes"
+          else
+            gh release create extensions-latest out/strata-extensions.zip out/SHA256SUMS \
+              --title "Strata bundled extensions" --notes "$notes" --prerelease
+          fi

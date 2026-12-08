@@ -16,6 +16,13 @@ import {
 } from "./model";
 import { MUTATE, type MutateMessage, type Op } from "./ops";
 import { allTabs, load, newId, onChange } from "./store";
+import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel, toggleNever, type SleepPrefs } from "./sleep";
+
+let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
+const saveSleep = (p: SleepPrefs) => chrome.storage.local.set({ [SLEEP_KEY]: p });
+function sleepTabs(list: TabInfo[]): void {
+  for (const t of list) if (canSleep(t, sleepPrefs)) void chrome.tabs.discard(t.id).catch(() => {});
+}
 import {
   SKINS,
   SKIN_LABELS,
@@ -264,6 +271,11 @@ function tabMenu(tab: TabInfo): MenuEntry[] {
     { label: "Duplicate", icon: "copy", action: () => void chrome.tabs.duplicate(tab.id) },
     { label: tab.pinned ? "Unpin" : "Pin", icon: "pin", action: () => void chrome.tabs.update(tab.id, { pinned: !tab.pinned }) },
     { label: tab.muted ? "Unmute" : "Mute", icon: tab.muted ? "sound" : "mute", action: () => void chrome.tabs.update(tab.id, { muted: !tab.muted }) },
+  );
+  if (canSleep(tab, sleepPrefs)) items.push({ label: "Sleep now", icon: "moon", action: () => sleepTabs([tab]) });
+  const host = hostOf(tab.url);
+  if (host) items.push({ label: `Never sleep ${host}`, icon: "moon", checked: sleepPrefs.never.includes(host), action: () => void saveSleep(toggleNever(sleepPrefs, host)) });
+  items.push(
     { sep: true },
     { label: "Close tab", icon: "close", danger: true, action: () => void chrome.tabs.remove(tab.id) },
   );
@@ -302,6 +314,7 @@ function groupMenu(id: GroupId): MenuEntry[] {
         await closeGroup(id);
       },
     },
+    { label: "Sleep group", icon: "moon", action: () => sleepTabs(tabsUnder(id)) },
     { label: "Ungroup (keep tabs)", icon: "ungroup", action: () => void mutate(["deleteGroup", id]) },
     { sep: true },
     { label: "Close group and its tabs", icon: "trash", danger: true, action: () => void closeGroup(id) },
@@ -324,6 +337,20 @@ async function skinMenu(x: number, y: number): Promise<void> {
     { sep: true },
     { head: "Theme" },
     ...THEMES.map((t): MenuEntry => ({ label: THEME_LABELS[t], checked: p.theme === t, action: () => void savePrefs({ ...p, theme: t }) })),
+    { sep: true },
+    {
+      label: `Tab sleep: ${sleepLabel(sleepPrefs.after).replace("After ", "")}`,
+      icon: "moon",
+      submenu: () => [
+        { head: "Unload tabs left in the background" },
+        ...SLEEP_CHOICES.map((m): MenuEntry => ({ label: sleepLabel(m), checked: sleepPrefs.after === m, action: () => void saveSleep({ ...sleepPrefs, after: m }) })),
+        { sep: true },
+        { label: "Keep pinned tabs awake", checked: sleepPrefs.keepPinned, action: () => void saveSleep({ ...sleepPrefs, keepPinned: !sleepPrefs.keepPinned }) },
+        { label: "Sleep other tabs now", icon: "moon", action: () => sleepTabs(tabs.filter((t) => t.windowId === windowId && !(sleepPrefs.keepPinned && t.pinned))) },
+        ...(sleepPrefs.never.length ? [{ sep: true } as MenuEntry, { head: "Never sleep" } as MenuEntry, ...sleepPrefs.never.map((h): MenuEntry => ({ label: h, checked: true, action: () => void saveSleep(toggleNever(sleepPrefs, h)) }))] : []),
+      ],
+    },
+    { label: "Sync bookmarks and groups…", icon: "reset", action: () => void chrome.runtime.openOptionsPage() },
   ]);
 }
 
@@ -509,10 +536,10 @@ function activate(t: TabInfo): void {
 function renderTab(n: Extract<Node, { kind: "tab" }>): HTMLElement {
   const t = n.tab;
   const custom = state.tabs[String(t.id)]?.customTitle;
-  const cls = ["st-tab", t.active && "is-active", custom && "is-renamed", (t.audible || t.muted) && "is-audio"].filter(Boolean).join(" ");
+  const cls = ["st-tab", t.active && "is-active", custom && "is-renamed", (t.audible || t.muted) && "is-audio", t.discarded && "is-asleep"].filter(Boolean).join(" ");
   const main = h(
     "button",
-    { type: "button", className: "st-tab-main", title: `${n.title}\n${t.url}` },
+    { type: "button", className: "st-tab-main", title: `${n.title}\n${t.url}${t.discarded ? "\nAsleep: reloads when you open it" : ""}` },
     fav(t.url),
     h("span", { className: "st-tab-title", textContent: n.title }),
     custom ? h("span", { className: "st-renamed-mark", title: `Renamed. Original: ${t.title}` }) : null,
@@ -592,7 +619,7 @@ function renderPins(): void {
   const box = $("#pins");
   box.replaceChildren();
   for (const t of pinnedTabs()) {
-    const b = h("button", { type: "button", className: "st-pin" + (t.active ? " is-active" : ""), title: t.title, attrs: { "aria-label": t.title } }, fav(t.url));
+    const b = h("button", { type: "button", className: "st-pin" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: t.title, attrs: { "aria-label": t.title } }, fav(t.url));
     b.addEventListener("click", () => activate(t));
     b.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -683,7 +710,7 @@ function displayName(t: TabInfo): string {
 
 function railTab(t: TabInfo): HTMLElement {
   const name = displayName(t);
-  const b = h("button", { type: "button", className: "st-rail-item" + (t.active ? " is-active" : ""), title: name, attrs: { "aria-label": name } }, fav(t.url));
+  const b = h("button", { type: "button", className: "st-rail-item" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: name, attrs: { "aria-label": name } }, fav(t.url));
   b.addEventListener("click", () => activate(t));
   b.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -763,6 +790,10 @@ function refresh(): void {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     [state, tabs] = await Promise.all([load(), allTabs()]);
+  sleepPrefs = normalizeSleep((await chrome.storage.local.get(SLEEP_KEY))[SLEEP_KEY]);
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === "local" && c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
+  });
     await render();
   }, 30) as unknown as number;
 }
@@ -781,6 +812,10 @@ async function main(): Promise<void> {
   fillIcons();
   windowId = (await chrome.windows.getCurrent()).id ?? -1;
   [state, tabs] = await Promise.all([load(), allTabs()]);
+  sleepPrefs = normalizeSleep((await chrome.storage.local.get(SLEEP_KEY))[SLEEP_KEY]);
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area === "local" && c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
+  });
 
   $<HTMLInputElement>("#search").addEventListener("input", (e) => {
     query = (e.target as HTMLInputElement).value;

@@ -32,3 +32,29 @@ export function clock(ms: number): string {
 export function hhmm(t: number | Date): string {
   return new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+export interface Bar {
+  label: string;
+  minutes: number;
+  pct: number;
+  today: boolean;
+  future: boolean;
+}
+
+/** Seven bars for /apps/time/week days: computer + phone screen minutes. */
+export function weekBars(days: { day: string; future?: boolean; screen_minutes?: number; computer_minutes?: number }[], today: string): Bar[] {
+  const mins = days.map((d) => (d.future ? 0 : (d.screen_minutes ?? 0) + (d.computer_minutes ?? 0)));
+  const max = Math.max(60, ...mins);
+  return days.map((d, i) => ({
+    label: new Date(d.day + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" }),
+    minutes: mins[i],
+    pct: Math.round((mins[i] / max) * 100),
+    today: d.day === today,
+    future: !!d.future,
+  }));
+}
+
+/** Local YYYY-MM-DD. */
+export function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}

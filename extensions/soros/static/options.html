@@ -27,8 +27,9 @@
       <label class="so-field"><span>Soros address</span><input id="server" class="so-input" placeholder="https://soros.example.ts.net" required></label>
       <label class="so-field"><span>Token</span><input id="token" class="so-input" type="password" required></label>
       <p class="so-hint">Create one on the server with
-        <code>soros token create strata --scopes time:usage,time:read,time:write</code>.
-        time:write is only needed to start Focus sessions from the browser.</p>
+        <code>soros token create strata --scopes time:usage,time:read,time:write,ai:chat</code>.
+        time:read shows the Time tab, time:write starts Focus sessions from the browser and ai:chat
+        is for the assistant in the side panel (Ctrl+Shift+S). Leave out what you don't want.</p>
       <label class="so-field"><span>Name for this browser</span><input id="device" class="so-input" placeholder="Strata on my laptop"></label>
       <div>
         <label class="so-check"><input type="checkbox" id="enabled" checked> Track sites</label>
