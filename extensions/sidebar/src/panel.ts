@@ -22,6 +22,10 @@ import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel,
 import { MIRROR_KEY, QUIET, normalizeMirror } from "./mirror";
 import { META_KEY, SAVE_GROUP, countPages, folderToNode, normalizeMeta, topGroups, unsortedPages, folderColor, type MetaStore } from "./library";
 import { SYNC_STATE_KEY, type BNode } from "./sync";
+import { canSave, countUnder, flattenLib, type Lib } from "./libview";
+import { libOp, openLibrary } from "./libproto";
+import { openGroup } from "./open";
+import { cardOpen, initCard } from "./card";
 
 import { closeMenu, menuOpen, openMenu, type MenuEntry, type OpenOpts } from "./menu";
 import {
@@ -443,6 +447,7 @@ function tabMenu(tab: TabInfo): MenuEntry[] {
     },
   );
   if (meta?.groupId) items.push({ label: "Remove from group", icon: "ungroup", action: () => void mutate(["assignTab", tab, null]) });
+  if (canSave(tab.url)) items.push({ label: "Save to library", icon: "save", action: () => void saveTab(tab) });
   items.push({ label: "Copy address", icon: "copy", action: () => void copyAddress(tab) });
   const sleep = sleepItems(tab);
   if (sleep.length) items.push({ sep: true }, ...sleep);
@@ -459,6 +464,7 @@ function pinnedMenu(tab: TabInfo): MenuEntry[] {
     { label: "Unpin tab", icon: "pin", action: () => void chrome.tabs.update(tab.id, { pinned: false }) },
     { label: tab.muted ? "Unmute tab" : "Mute tab", icon: tab.muted ? "sound" : "mute", action: () => void chrome.tabs.update(tab.id, { muted: !tab.muted }) },
     { label: "Copy address", icon: "copy", action: () => void copyAddress(tab) },
+    ...(canSave(tab.url) ? [{ label: "Save to library", icon: "save", action: () => void saveTab(tab) } as MenuEntry] : []),
     ...(sleep.length ? [{ sep: true } as MenuEntry, ...sleep] : []),
     { sep: true },
     { label: "Close tab", icon: "close", kbd: "Ctrl W", danger: true, action: () => void chrome.tabs.remove(tab.id) },
@@ -520,11 +526,52 @@ function emptySpaceMenu(): MenuEntry[] {
 }
 
 function libraryGroupMenu(folder: BNode): MenuEntry[] {
+  const sid = lib.map[folder.id];
+  const color = folderColor(folder.title, lib.meta[sid]);
   return [
-    { head: folder.title, sub: `${countPages(folder)} saved`, color: folderColor(folder.title, lib.meta[lib.map[folder.id]]) },
+    { head: folder.title, sub: `${countPages(folder)} saved`, color },
+    { swatches: color, pick: (c) => void libOp({ op: "meta", sid, patch: { color: c } }) },
     { label: "Open all as a group", icon: "reopen", action: () => void openFolder(folder) },
-    { label: "Open in bookmarks", icon: "folder", action: () => void chrome.tabs.create({ url: `chrome://bookmarks/?id=${folder.id}` }) },
+    { label: "Open in library", icon: "folder", action: () => void openLibrary({ id: folder.id }, windowId) },
+    {
+      label: "New group inside",
+      icon: "plus",
+      action: async () => {
+        const res = await libOp({ op: "folder", dest: { folderId: folder.id }, title: "New group" });
+        if (res.folderId) void openLibrary({ id: res.folderId }, windowId);
+      },
+    },
+    { label: "Rename", icon: "pencil", action: () => startSavedRename(folder) },
+    { sep: true },
+    {
+      label: "Archive group",
+      icon: "folder",
+      action: async () => {
+        const res = await libOp({ op: "archive", ids: [folder.id] });
+        if (res.ok) flash(`Archived “${folder.title}”`, () => void libOp({ op: "restore", ids: [folder.id] }));
+      },
+    },
+    {
+      label: "Delete group",
+      icon: "trash",
+      danger: true,
+      action: async () => {
+        const res = await libOp({ op: "delete", ids: [folder.id] });
+        if (res.ok && res.snaps) {
+          const snaps = res.snaps;
+          flash(`Deleted “${folder.title}”`, () => void libOp({ op: "undelete", snaps }));
+        }
+      },
+    },
   ];
+}
+
+function startSavedRename(folder: BNode): void {
+  const btn = document.querySelector<HTMLElement>(`#saved [data-folder="${CSS.escape(folder.id)}"]`);
+  if (!btn) return;
+  editInline(btn, ".st-grow", folder.title, (v) => {
+    if (v !== null && v.trim() && v.trim() !== folder.title) void libOp({ op: "rename", id: folder.id, title: v.trim() });
+  });
 }
 
 async function skinMenu(x: number, y: number): Promise<void> {
@@ -607,36 +654,22 @@ async function openFolder(folder: BNode, ask = true): Promise<void> {
   await restoreSaved(node);
 }
 
-async function restoreSaved(root: SavedNode): Promise<void> {
-  const steps = restoreSteps(root);
-  const groupIds = new Map<string, GroupId>();
-  const created: { groupKey: string; tab: chrome.tabs.Tab; customTitle?: string }[] = [];
-  for (const step of steps) {
-    const k = step.path.join(".");
-    groupIds.set(k, newId());
-    for (const st of step.node.tabs) {
-      const tab = await chrome.tabs.create({ windowId, url: st.url, active: false });
-      created.push({ groupKey: k, tab, customTitle: st.customTitle });
-    }
-  }
-  const ops: Op[] = [];
-  for (const step of steps) {
-    const k = step.path.join(".");
-    const parentKey = step.path.slice(0, -1).join(".");
-    ops.push([
-      "createGroup",
-      { id: groupIds.get(k)!, name: step.node.name, color: step.node.color, windowId, parentId: step.path.length ? groupIds.get(parentKey)! : null },
-    ]);
-  }
-  for (const c of created) {
-    if (c.tab.id === undefined) continue;
-    const info = { id: c.tab.id, url: c.tab.pendingUrl ?? c.tab.url ?? "", windowId };
-    ops.push(["assignTab", info, groupIds.get(c.groupKey)!]);
-    if (c.customTitle) ops.push(["renameTab", info, c.customTitle]);
-  }
-  await mutate(...ops);
-  const first = created[0]?.tab.id;
-  if (first !== undefined) await chrome.tabs.update(first, { active: true });
+async function openFolderAt(folder: BNode, container: GroupId | null, anchor: Anchor | undefined): Promise<void> {
+  const id = await restoreSaved(folderToNode(folder, lib.map, lib.meta));
+  if (!id) return;
+  [state, tabs] = await Promise.all([load(), allTabs()]);
+  tree = filterTree(buildTree(state, windowId, tabs), query);
+  await moveItem(groupKey(id), container, anchor);
+}
+
+async function restoreSaved(root: SavedNode): Promise<GroupId | undefined> {
+  return openGroup(root, windowId);
+}
+
+/** Save a tab into the library and show the card (spec 03). */
+async function saveTab(tab: TabInfo): Promise<void> {
+  const res = await libOp({ op: "save", tabId: tab.id, windowId });
+  if (!res.ok) flash(res.error ?? "Couldn't save");
 }
 
 // ---------------------------------------------------------------- drag and drop
@@ -762,7 +795,7 @@ function setupDrag(): void {
       return;
     }
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    if (e.dataTransfer) e.dataTransfer.dropEffect = dragKey.startsWith("lib:") ? "copy" : "move";
     drop = d;
     showDrop(d);
     // Hovering a closed group for 550 ms opens it.
@@ -785,6 +818,12 @@ function setupDrag(): void {
     const key = dragKey;
     clearDrop();
     if (!d || !key) return;
+    if (key.startsWith("lib:")) {
+      // A saved group dragged up into the tree opens as a live group at that spot; the saved copy stays.
+      const folder = findBNode(lib.tree, key.slice(4));
+      if (folder) void openFolderAt(folder, d.container, d.anchor);
+      return;
+    }
     void moveItem(key, d.container, d.anchor);
   });
 }
@@ -1009,36 +1048,54 @@ function touched(n: BNode & { dateGroupModified?: number; dateAdded?: number }):
 function renderSaved(): void {
   const box = $("#saved");
   box.className = "st-saved" + (savedOpen ? "" : " is-closed");
-  const groups = topGroups(lib.tree, lib.map, lib.meta).sort((a, b) => touched(b) - touched(a));
-  const loose = unsortedPages(lib.tree);
-  const label = h(
-    "button",
-    { type: "button", className: "st-label", attrs: { "aria-expanded": String(savedOpen) } },
+  const view: Lib = flattenLib(lib.tree, lib.map, lib.meta);
+  const groups = view.tops
+    .map((f) => findBNode(lib.tree, f.id))
+    .filter((f): f is BNode => !!f)
+    .sort((a, b) => touched(b) - touched(a));
+  const loose = view.unsorted;
+  // The label opens the library (and takes drops into Unsorted); the chevron collapses the layer.
+  const name = h("button", { type: "button", className: "st-label st-saved-name", title: "Open the library (Ctrl Shift O)", dataset: { savedDrop: "unsorted" } },
     h("span", { className: "st-grow", textContent: "Saved" }),
-    h("span", { className: "st-kbd", textContent: String(groups.length) }),
-    icon("chevron", 12),
+    h("span", { className: "st-kbd", textContent: "Ctrl Shift O" }),
   );
-  label.addEventListener("click", () => {
+  name.addEventListener("click", () => void openLibrary(undefined, windowId));
+  const fold = h("button", { type: "button", className: "st-iconbtn st-saved-fold", title: savedOpen ? "Hide saved groups" : "Show saved groups", attrs: { "aria-expanded": String(savedOpen), "aria-label": "Saved groups" } }, icon("chevron", 12));
+  fold.addEventListener("click", () => {
     savedOpen = !savedOpen;
     renderSaved();
   });
-  box.replaceChildren(label);
+  box.replaceChildren(h("div", { className: "st-saved-head" }, name, fold));
   if (!savedOpen) return;
   if (!groups.length && !loose.length) {
-    box.append(h("div", { className: "st-empty", textContent: "Right-click a group and choose Save group to keep it here." }));
+    box.append(h("div", { className: "st-empty", textContent: "Nothing saved yet. Save a page from its tab menu, or drag a tab here." }));
     return;
   }
-  const row = (name: string, color: string, count: number, title: string, onOpen: () => void, menu?: () => MenuEntry[]) => {
+  const row = (label: string, color: string, count: number, title: string, onOpen: () => void, opts: { folder?: BNode; drop?: string } = {}) => {
     const r = h(
       "button",
-      { type: "button", className: "st-saved-row", title, attrs: { "aria-label": `${name}, ${count} saved` } },
+      { type: "button", className: "st-saved-row", title, attrs: { "aria-label": `${label}, ${count} saved` } },
       h("span", { className: `st-stack st-g-${color}`, attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i")),
-      h("span", { className: "st-grow st-ellipsis", textContent: name }),
+      h("span", { className: "st-grow st-ellipsis", textContent: label }),
       h("span", { className: "st-kbd", textContent: String(count) }),
     );
+    if (opts.drop) r.dataset.savedDrop = opts.drop;
     r.addEventListener("click", onOpen);
-    if (menu) {
-      const open = (e: MouseEvent | null) => menuAt(e, r, menu(), () => r.isConnected && r.focus());
+    const folder = opts.folder;
+    if (folder) {
+      r.dataset.folder = folder.id;
+      r.draggable = true;
+      r.addEventListener("dragstart", (e) => {
+        dragKey = `lib:${folder.id}`;
+        e.dataTransfer?.setData("text/plain", folder.title);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+        closeMenu(0, false);
+      });
+      r.addEventListener("dragend", () => {
+        dragKey = null;
+        clearDrop();
+      });
+      const open = (e: MouseEvent | null) => menuAt(e, r, libraryGroupMenu(folder), () => r.isConnected && r.focus());
       r.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         open(e);
@@ -1048,17 +1105,92 @@ function renderSaved(): void {
           e.preventDefault();
           open(null);
         }
+        if (e.key === "F2") {
+          e.preventDefault();
+          startSavedRename(folder);
+        }
       });
     }
     box.append(r);
   };
-  const bookmarks = (id?: string) => () => void chrome.tabs.create({ url: id ? `chrome://bookmarks/?id=${id}` : "chrome://bookmarks/" });
-  if (loose.length) row("Unsorted", "grey", loose.length, "Pages saved outside any group", bookmarks());
+  if (loose.length) row("Unsorted", "grey", loose.length, "Pages saved outside any group", () => void openLibrary({ unsorted: true }, windowId), { drop: "unsorted" });
   for (const f of groups.slice(0, 5)) {
     const color = folderColor(f.title, lib.meta[lib.map[f.id]]);
-    row(f.title, color, countPages(f), `Open all of “${f.title}” as a group`, () => void openFolder(f), () => libraryGroupMenu(f));
+    const n = countUnder(view, f.id).pages;
+    row(f.title, color, n, `Show “${f.title}” in the library. Drag into the tabs to open it.`, () => void openLibrary({ id: f.id }, windowId), { folder: f, drop: f.id });
   }
-  if (groups.length > 5) row("All groups", "grey", groups.length, "Show every saved group", bookmarks());
+  if (groups.length > 5) row("All groups", "grey", groups.length, "Show every saved group", () => void openLibrary(undefined, windowId));
+}
+
+function findBNode(nodes: BNode[], id: string): BNode | undefined {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const hit = findBNode(n.children ?? [], id);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------- dropping onto the Saved layer (spec 03)
+
+function setupSavedDrop(): void {
+  const box = $("#saved");
+  const target = (e: DragEvent) => (e.target as HTMLElement).closest<HTMLElement>("[data-saved-drop]");
+  const accepts = () => !!dragKey && (dragKey.startsWith("t:") || dragKey.startsWith("g:"));
+  box.addEventListener("dragover", (e) => {
+    if (!accepts()) return;
+    const t = target(e) ?? (dragKey!.startsWith("g:") ? box : null);
+    box.querySelectorAll(".is-hover").forEach((x) => x.classList.remove("is-hover"));
+    if (!t) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    t.classList.add("is-hover");
+  });
+  box.addEventListener("dragleave", (e) => {
+    if (!box.contains(e.relatedTarget as globalThis.Node | null)) box.querySelectorAll(".is-hover").forEach((x) => x.classList.remove("is-hover"));
+  });
+  box.addEventListener("drop", (e) => {
+    box.querySelectorAll(".is-hover").forEach((x) => x.classList.remove("is-hover"));
+    const key = dragKey;
+    if (!key || !accepts()) return;
+    e.preventDefault();
+    if (key.startsWith("g:")) {
+      // A whole group onto the layer: same as Save and close.
+      const id = key.slice(2);
+      void (async () => {
+        await saveGroupNow(id);
+        await closeGroup(id, false);
+      })();
+      return;
+    }
+    const t = target(e);
+    if (!t) return;
+    const tab = tabById(Number(key.slice(2)));
+    if (!tab || tab.pinned) return;
+    const where = t.dataset.savedDrop!;
+    void dropTabOnSaved(tab, where);
+  });
+}
+
+async function dropTabOnSaved(tab: TabInfo, where: string): Promise<void> {
+  if (!canSave(tab.url)) {
+    flash("This page can't be saved");
+    return;
+  }
+  const res = await libOp({ op: "save", tabId: tab.id, windowId, card: false, dest: where === "unsorted" ? { unsorted: true } : { folderId: where } });
+  if (!res.ok || !res.card) {
+    flash(res.error ?? "Couldn't save");
+    return;
+  }
+  const card = res.card;
+  const meta = state.tabs[String(tab.id)];
+  const snap = { url: tab.url, index: tab.index, groupId: meta?.groupId, customTitle: meta?.customTitle };
+  await chrome.tabs.remove(tab.id).catch(() => {});
+  const place = card.path.length ? card.path[card.path.length - 1] : "Unsorted";
+  flash(`${card.already ? "Already in" : "Saved to"} ${place}`, () => {
+    void undoClose([snap], []);
+    if (!card.already) void libOp({ op: "delete", ids: [card.id], purge: true });
+  });
 }
 
 // ---------------------------------------------------------------- tree keyboard
@@ -1319,6 +1451,8 @@ async function main(): Promise<void> {
     menuAt(e, null, emptySpaceMenu(), refocusTree);
   });
   setupDrag();
+  setupSavedDrop();
+  initCard({ windowId: () => windowId, flash });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f") {

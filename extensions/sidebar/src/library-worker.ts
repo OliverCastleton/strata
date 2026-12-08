@@ -133,3 +133,22 @@ export async function noteVisit(url: string, incognito: boolean): Promise<void> 
   const now = Date.now();
   await updateMeta((s) => sids.reduce((acc, sid) => recordOpen(acc, sid, now), s));
 }
+
+/** A top-level load of a saved address failed (time) or succeeded (null): Tidy's "Didn't load" reason. */
+export async function markLoad(url: string, brokenAt: number | null): Promise<void> {
+  if (!/^https?:/i.test(url)) return;
+  const sids = await idsFor(url);
+  if (!sids.length) return;
+  await updateMeta((s) => {
+    let next = s;
+    for (const sid of sids) {
+      const m = next[sid];
+      if (brokenAt === null ? !m?.brokenAt : m?.brokenAt) continue;
+      const copy = { ...m };
+      if (brokenAt === null) delete copy.brokenAt;
+      else copy.brokenAt = brokenAt;
+      next = { ...next, [sid]: copy };
+    }
+    return next;
+  });
+}

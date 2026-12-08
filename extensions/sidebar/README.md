@@ -9,7 +9,18 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 - Vertical tabs for the current window, with pinned tabs as an icon row
 - Groups inside groups, with names and colours (right-click a group to pick its colour)
 - Rename any tab (double-click it, or press F2 for the current tab); renamed tabs show in italics
-- Save a group, close it, and reopen it later with its subgroups and tab names
+- Save a group, close it, and reopen it later with its subgroups and tab names (saved groups are bookmark folders)
+- Save a page: "Save to library" in the tab menu, "Save page to Strata" / "Save link to Strata" in the page's own
+  right-click menu, or the "Save page to Strata library" shortcut (no key by default: set one at
+  chrome://extensions/shortcuts). It is saved at once into the library group matching the tab's group (or
+  Unsorted) and a card at the top of the sidebar takes a note, the name and the place. Remove undoes it. Saves
+  from the page menu or the shortcut keep a small preview on this machine only.
+- Saved layer: click a row to open it in the library, drag a tab onto a row to save and close it (with Undo),
+  drag a whole group onto it to save and close the group, drag a row up into the tabs to open it as a live group
+- Library (Ctrl+Shift+O, replaces the bookmark manager): Layers and List views, notes, "good until" dates, a move
+  picker (M), archive and restore (A), delete with Undo and Ctrl+Z (about 20 steps), suggested groups for unsorted
+  pages, search across titles, notes, sites and groups, and Tidy: a short review of pages that have probably done
+  their job (never opened, not opened for months, failed to load, or past their date). Smooth with 5 000 bookmarks.
 - Search tabs and groups (Ctrl+F)
 - Icons-only rail: hover it to peek at the full sidebar
 - Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header
@@ -50,7 +61,10 @@ npm test          # model unit tests
 npm run typecheck
 ```
 
-`src/model.ts` holds all the logic as pure functions (tested in `test/`).
+`src/model.ts` holds all the logic as pure functions (tested in `test/`); so do `src/tree.ts` (tree keys and
+drag and drop), `src/library.ts` and `src/libview.ts` (library data, search, suggestions, Tidy rules).
+Library changes are made by the worker in `src/lib-ops.ts`; the save card is `src/card.ts`, the library page
+`src/library-page.ts`.
 `src/background.ts` owns every write to storage; the panel (`src/panel.ts`)
 sends it named operations (`src/ops.ts`), so the two never overwrite each other.
 

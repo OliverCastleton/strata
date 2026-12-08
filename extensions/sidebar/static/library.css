@@ -1,0 +1,78 @@
+/* Library page (design/spec/04, 05). Builds on kit/css/strata-library.css. */
+html, body { height: 100%; margin: 0; }
+body { background: var(--st-page); color: var(--st-text); font-family: var(--st-font-ui); font-size: var(--st-fs-md); overflow: hidden; }
+.st-lib { height: 100vh; }
+.st-lib-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.st-lib-main:focus-visible { box-shadow: inset 0 0 0 2px var(--st-focus); }
+.st-lib-mark { display: flex; color: var(--st-accent-text); }
+.st-lib-head .st-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Layers: columns scroll sideways, keeping the newest column in view */
+.st-cols { overflow: hidden; }
+.st-cols-scroll { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.st-col { min-height: 0; padding-bottom: 0; }
+.st-col-list, .st-table-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.st-vinner { position: relative; }
+.st-col .st-node { height: 32px; text-align: left; }
+.st-col-list .st-node { width: auto; }
+.st-node.is-archive { opacity: 0.7; }
+.st-node .st-fav, .st-tr .st-fav, .st-hit .st-fav { width: 16px; height: 16px; background: none; }
+.st-detail { min-width: 300px; overflow-y: auto; }
+.st-detail-titles { display: flex; flex-direction: column; gap: var(--st-space-2); min-width: 0; }
+.st-url { color: var(--st-text-3); text-decoration: none; }
+.st-url:hover { text-decoration: underline; }
+.st-edit { outline: none; border-radius: var(--st-radius-xs); }
+.st-edit:hover { box-shadow: 0 0 0 1px var(--st-border); }
+.st-edit:focus { box-shadow: 0 0 0 2px var(--st-focus); }
+.st-note.st-edit { white-space: pre-wrap; margin: 0; }
+.st-note.st-edit:empty::before { content: attr(data-placeholder); color: var(--st-text-3); }
+.st-preview-live { position: relative; align-items: center; justify-content: center; padding: 0; cursor: zoom-in; transition: height var(--st-dur) var(--st-ease-out); }
+.st-preview-live.has-thumb { background: var(--st-page); }
+.st-preview-live img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.st-preview-live.is-big { height: 420px; cursor: zoom-out; }
+.st-preview-live.is-big img { object-fit: contain; }
+.st-preview-initial { font-size: 54px; font-weight: var(--st-fw-bold); color: var(--st-text-3); }
+.st-date { font: inherit; color: inherit; background: var(--st-field); border: var(--st-border-w) solid var(--st-border); border-radius: var(--st-radius-xs); padding: 2px var(--st-space-3); color-scheme: light dark; }
+.st-detail-swatches { padding: 0; max-width: 260px; }
+.st-check-row { display: flex; align-items: center; gap: var(--st-space-4); font-size: var(--st-fs-sm); color: var(--st-text-2); }
+
+/* List */
+.st-lib-tree { overflow-y: auto; scrollbar-width: thin; }
+.st-lib-tree .st-node { flex: none; text-align: left; }
+.st-table-wrap { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.st-table { min-height: 0; }
+.st-tr { cursor: default; height: 50px; box-sizing: border-box; }
+.st-tr.is-cursor { box-shadow: inset 3px 0 0 var(--st-accent); }
+.st-tr.is-heading { min-height: 0; height: 50px; border-bottom: 0; }
+.st-tr .st-two > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-sort { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.st-sort:hover { color: var(--st-text); }
+.st-suggest { cursor: pointer; border: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.st-suggest:hover { background: color-mix(in srgb, var(--g) 26%, transparent); }
+.st-bulk { left: 16px; right: 16px; }
+.st-bulk .st-key { font-family: var(--st-font-mono); font-size: var(--st-fs-2xs); color: var(--st-text-3); margin-left: var(--st-space-2); }
+.st-lib-empty { padding: var(--st-space-7); display: flex; flex-direction: column; align-items: flex-start; gap: var(--st-space-5); color: var(--st-text-2); }
+
+/* drag */
+.is-drop-into { box-shadow: inset 0 0 0 2px var(--st-accent) !important; }
+.is-drop-before { box-shadow: inset 0 2px 0 var(--st-accent) !important; }
+.is-drop-after { box-shadow: inset 0 -2px 0 var(--st-accent) !important; }
+
+/* modal questions and the move picker */
+.st-modal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, black 30%, transparent); }
+.st-modal-card { width: 420px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: var(--st-space-5); padding: var(--st-space-6); background: var(--st-raised); border: var(--st-border-w) solid var(--st-border-strong); border-radius: var(--st-radius-lg); box-shadow: var(--st-shadow-3); }
+.st-modal-card p { margin: 0; }
+.st-picker-list { max-height: 50vh; overflow-y: auto; }
+.st-picker .st-pick-row { text-align: left; }
+
+/* Tidy */
+.st-tidy-main { overflow-y: auto; }
+.st-tidy-reason { font-weight: var(--st-fw-bold); color: var(--st-accent-text); }
+.st-tidy-done { font-size: var(--st-fs-sm); color: var(--st-text-3); text-transform: capitalize; }
+.st-tidy-end { align-items: flex-start; }
+.st-queue { overflow-y: auto; }
+.st-hit { text-align: left; }
+.st-hit.is-done { opacity: 0.55; }
+.st-hit.is-done .st-sub { text-transform: capitalize; }
+.st-keys { flex: none; }
+@media (prefers-reduced-motion: reduce) { .st-preview-live { transition: none; } }

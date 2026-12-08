@@ -84,3 +84,26 @@ img.st-fav { background: none; object-fit: contain; }
 /* Asleep (unloaded to save memory): dimmed, reloads when opened. */
 .st-tab.is-asleep:not(.is-active) .st-fav, .st-rail-item.is-asleep .st-fav, .st-pin.is-asleep .st-fav { opacity: 0.45; filter: grayscale(1); }
 .st-tab.is-asleep:not(.is-active) .st-tab-title { color: var(--st-text-3); font-style: italic; }
+
+/* save card (spec 03): drawn at the top of the sidebar, full width */
+.st-save-slot { flex: none; padding: 0 var(--st-space-3) var(--st-space-3); }
+.st-save-slot[hidden] { display: none; }
+.st-save.st-save-side { position: static; width: auto; max-width: none; padding: var(--st-space-5); gap: var(--st-space-4); animation: st-menu-in 120ms var(--st-ease-out); }
+.st-save-side .st-label { padding: 0; height: auto; }
+.st-save-side .st-pick-row { text-align: left; }
+.st-save-side .st-pick-row .st-kbd { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-card-also { font-size: var(--st-fs-sm); }
+.st-save-foot .st-btn { padding-inline: var(--st-space-4); }
+
+/* Saved layer head: label opens the library, chevron folds */
+.st-saved-head { display: flex; align-items: center; gap: var(--st-space-2); }
+.st-saved-head .st-saved-name { flex: 1 1 auto; height: 22px; text-align: left; border-radius: var(--st-radius-xs); }
+.st-saved-head .st-saved-name:hover { color: var(--st-text); }
+.st-saved-head .st-saved-name.is-hover { background: var(--st-hover); box-shadow: inset 0 0 0 1px var(--st-accent); }
+.st-saved-head .st-saved-fold { width: 22px; height: 22px; }
+.st-saved-head .st-saved-fold svg { transition: transform var(--st-dur) var(--st-ease-out); }
+.st-saved.is-closed .st-saved-fold svg { transform: rotate(-90deg); }
+.st-saved-row.is-hover { box-shadow: inset 0 0 0 1px var(--st-accent); }
+.st-saved.is-hover { box-shadow: inset 0 0 0 1px var(--st-accent); border-radius: var(--st-radius-sm); }
+@media (prefers-reduced-motion: reduce) { .st-save.st-save-side { animation: none; } }
+.st-save .st-input input:focus, .st-save .st-input input:focus-visible { outline: none; box-shadow: none; }

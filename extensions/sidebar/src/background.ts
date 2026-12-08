@@ -7,7 +7,9 @@ import { allTabs, load, newId, update } from "./store";
 import { MIRROR_KEY, MIRROR_MAP_KEY, QUIET, adopt, groupEditedNatively, normalizeMirror, pathOf, plan, tabMovedNatively, type MirrorMap, type NTab } from "./mirror";
 import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
 import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syncNow } from "./sync-worker";
-import { SAVE_GROUP, forgetIndex, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
+import { SAVE_GROUP, forgetIndex, markLoad, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
+import { handleLibOp, saveWithCard, thumbsGc } from "./lib-ops";
+import { LIB_OP, type LibRequest } from "./libproto";
 import { META_KEY } from "./library";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
@@ -315,3 +317,62 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 chrome.runtime.onStartup.addListener(mirrorSoon);
 chrome.runtime.onInstalled.addListener(mirrorSoon);
+
+// ---------------------------------------------------------------- library: saving, page menu, Tidy signals
+
+chrome.runtime.onMessage.addListener((msg: { type?: string; req?: LibRequest }, _sender, sendResponse) => {
+  if (msg?.type !== LIB_OP || !msg.req) return false;
+  const req = msg.req;
+  (req.op === "save" && req.card !== false ? saveWithCard(req) : handleLibOp(req)).then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
+  return true;
+});
+
+function setupMenus(): void {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "strata-save-page", title: "Save page to Strata", contexts: ["page"], documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"] });
+    chrome.contextMenus.create({ id: "strata-save-link", title: "Save link to Strata", contexts: ["link"], targetUrlPatterns: ["http://*/*", "https://*/*"] });
+  });
+}
+chrome.runtime.onInstalled.addListener(setupMenus);
+chrome.runtime.onStartup.addListener(setupMenus);
+
+/** Open the sidebar where the card will show. Must run before any await, while the click still counts. */
+function openPanel(windowId: number | undefined): void {
+  if (windowId === undefined || windowId < 0) return;
+  chrome.sidePanel.open({ windowId }).catch(() => {});
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  openPanel(tab?.windowId);
+  if (info.menuItemId === "strata-save-page" && tab?.id !== undefined) {
+    // The page menu grants activeTab, so the preview can be taken now.
+    void saveWithCard({ op: "save", tabId: tab.id, capture: true });
+  } else if (info.menuItemId === "strata-save-link" && info.linkUrl) {
+    const title = info.selectionText?.trim() || undefined;
+    void (async () => {
+      // The link is saved into the group of the tab it was found in, like a page from that tab.
+      const res = await saveWithCard({ op: "save", url: info.linkUrl, title, windowId: tab?.windowId, tabId: tab?.id });
+      void res;
+    })();
+  }
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "save-page") return;
+  openPanel(tab?.windowId);
+  if (tab?.id !== undefined) void saveWithCard({ op: "save", tabId: tab.id, capture: true });
+});
+
+// "Didn't load last time": only from a real visit, ignoring offline, cancelled and blocked loads.
+const IGNORED_ERRORS = /ERR_(ABORTED|INTERNET_DISCONNECTED|NETWORK_CHANGED|BLOCKED_BY_CLIENT|BLOCKED_BY_ADMINISTRATOR|BLOCKED_BY_RESPONSE|NETWORK_IO_SUSPENDED|CACHE_MISS)/;
+chrome.webNavigation.onErrorOccurred.addListener((d) => {
+  if (d.frameId !== 0 || IGNORED_ERRORS.test(d.error)) return;
+  void markLoad(d.url, Date.now());
+});
+chrome.webNavigation.onCompleted.addListener((d) => {
+  if (d.frameId === 0) void markLoad(d.url, null);
+});
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "strata.thumbs.gc") void thumbsGc();
+});
+chrome.runtime.onStartup.addListener(() => void thumbsGc().catch(() => {}));
