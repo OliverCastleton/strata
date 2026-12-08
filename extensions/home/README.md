@@ -9,6 +9,36 @@ Strata's new tab page, built on the Strata design kit (`design/`):
 - The last three closed tabs or windows, one click to reopen
 - Skin and theme from the gear menu (top right)
 
+## Your own YouTube homepage
+
+Opening youtube.com shows Strata's page (`yt.html`) instead of YouTube's recommendations:
+
+- The landing view is only a search bar. Scroll down for your categories: Tech (digital), Engineering
+  (electronic and mechanical), Startups, Training, Formula 1, Travel, Vlogs, plus any you add, rename, reorder or
+  remove (Channels > Categories). Each card shows its latest thumbnails and how many videos are new.
+- A category opens its newest videos, newest first, with its channels as filter chips. Shorts hidden by default.
+- Add a channel by link or @handle (optionally straight into a category), or import Google Takeout's
+  `subscriptions.csv`; imported channels land in Unsorted, which opens a one-click sorting page.
+- **Your account:** History, Watch later and Playlists tabs show the same lists as the YouTube app, read from the
+  YouTube pages you're signed in to (watch history and Watch later aren't in YouTube's official API). Videos still
+  open on youtube.com, so everything counts in your watch history as usual. "Open YouTube" goes to YouTube's own homepage.
+- **Listen:** the Listen button on a category, playlist or any thumbnail plays a queue in a real YouTube tab (so
+  plays count in your history) and shows a player bar on this page: play/pause, previous/next, seek, Show video.
+  Inside a YouTube playlist (Watch later, your playlists) YouTube moves through it; elsewhere Strata does.
+- **Background play** (on by default, gear menu): YouTube keeps playing when its tab is hidden or the window is
+  minimised, and "Video paused. Continue watching?" is answered for you. Media keys work as usual.
+- **Distraction-free YouTube** everywhere on youtube.com, including the video pages Strata's page opens: suggested
+  videos are always hidden (next to the video, end screens, the pause screen, YouTube's home feed) and autoplay stays
+  off. There is no lasting switch for them: "Show suggestions for 1 hour" (or 15 min) on YouTube's original
+  homepage or in the toolbar popup shows them, and they hide again by themselves. The popup also has switches for
+  Shorts (hidden, and Shorts links open as normal videos), search-result extras (hidden), comments, live chat, the
+  left sidebar, the notifications bell and the description.
+- Videos come from YouTube's public channel feeds (`/feeds/videos.xml?channel_id=…`): no Google account,
+  no API key. Feeds are cached for 30 minutes.
+- The redirect is a network rule (`static/rules/youtube-home.json`, bare homepage only) plus a content script
+  for YouTube's in-page navigation (logo, Home). Turn it off in the gear menu, or open
+  `youtube.com/?app=desktop` to reach YouTube's own homepage once.
+
 Everything stays in the browser: top sites and recently closed come from Chromium's own history.
 
 ## Install

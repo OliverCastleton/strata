@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>YouTube</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="yt.css">
+</head>
+<body>
+  <header class="yt-top">
+    <div class="yt-left">
+      <a class="yt-brand" href="#" title="Categories"><span id="mark"></span><span>YouTube</span><span class="st-chip">Strata</span></a>
+      <nav class="yt-you" aria-label="Your YouTube">
+        <a href="#you=history" data-you="history">History</a>
+        <a href="#you=wl" data-you="wl">Watch later</a>
+        <a href="#you=playlists" data-you="playlists">Playlists</a>
+      </nav>
+    </div>
+    <form class="st-hero-search yt-search" id="search-top" role="search">
+      <span class="yt-search-icon"></span>
+      <input type="text" name="q" autocomplete="off" spellcheck="false" placeholder="Search YouTube" aria-label="Search YouTube">
+    </form>
+    <div class="yt-actions">
+      <a class="st-btn st-btn-quiet yt-open" id="open-yt" href="https://www.youtube.com/?app=desktop" title="YouTube's own homepage">Open YouTube</a>
+      <button type="button" class="st-iconbtn" id="refresh" title="Refresh" aria-label="Refresh"></button>
+      <button type="button" class="st-btn" id="channels-btn">Channels</button>
+      <button type="button" class="st-iconbtn" id="settings" title="Settings" aria-label="Settings"></button>
+    </div>
+  </header>
+
+  <!-- Landing: just the search bar; categories below the fold. -->
+  <section id="home">
+    <div class="yt-hero">
+      <form class="st-hero-search yt-hero-search" id="search" role="search">
+        <span class="yt-search-icon"></span>
+        <input type="text" name="q" autocomplete="off" spellcheck="false" placeholder="Search YouTube" aria-label="Search YouTube">
+      </form>
+      <button type="button" class="yt-down" id="down" aria-label="Show categories"><span>Categories</span><span id="down-icon"></span></button>
+    </div>
+    <div class="yt-cats-wrap" id="cats-wrap">
+      <div class="yt-status st-muted" id="status-home" hidden></div>
+      <div class="yt-cats" id="cats"></div>
+    </div>
+  </section>
+
+  <!-- One category's videos. -->
+  <section id="cat" hidden>
+    <div class="yt-head">
+      <a class="st-iconbtn" href="#" id="back" title="Categories" aria-label="Back to categories"></a>
+      <h1 id="cat-name"></h1>
+      <span class="st-muted" id="cat-count"></span>
+      <span class="st-grow"></span>
+      <button type="button" class="st-btn st-btn-primary" id="cat-listen">Listen</button>
+    </div>
+    <nav class="yt-filters" id="filters" aria-label="Filter by channel"></nav>
+    <div class="yt-status st-muted" id="status" hidden></div>
+    <div class="yt-none st-muted" id="cat-none" hidden></div>
+    <section class="yt-grid" id="grid" aria-label="Latest videos"></section>
+  </section>
+
+  <!-- History, Watch later, Playlists and single playlists, from your signed-in YouTube. -->
+  <section id="acct" hidden>
+    <div class="yt-head">
+      <a class="st-iconbtn" href="#" id="back-acct" title="Categories" aria-label="Back to categories"></a>
+      <h1 id="acct-title"></h1>
+      <span class="st-muted" id="acct-count"></span>
+      <span class="st-grow"></span>
+      <a class="st-btn st-btn-primary" id="acct-play" hidden>Play all</a>
+      <a class="st-btn" id="acct-open">Open on YouTube</a>
+    </div>
+    <div class="yt-none st-muted" id="acct-note" hidden></div>
+    <section class="yt-grid" id="acct-grid" aria-label="Videos"></section>
+    <section class="yt-grid yt-plgrid" id="pl-grid" aria-label="Playlists"></section>
+  </section>
+
+  <!-- Sorting unsorted channels into categories. -->
+  <section id="sort" hidden>
+    <div class="yt-head">
+      <a class="st-iconbtn" href="#" id="back-sort" title="Categories" aria-label="Back to categories"></a>
+      <h1>Sort your channels</h1>
+      <span class="st-muted" id="sort-count"></span>
+    </div>
+    <p class="yt-sort-hint st-muted">Pick a category for each channel. You can change it later in Channels.</p>
+    <div class="yt-sort" id="sort-list"></div>
+  </section>
+
+  <!-- Listen bar: the queue plays in a YouTube tab; this controls it. -->
+  <div class="yt-bar" id="bar" hidden>
+    <img id="bar-thumb" alt="">
+    <div class="yt-bar-text">
+      <div class="yt-bar-title" id="bar-title"></div>
+      <div class="yt-bar-sub" id="bar-sub"></div>
+    </div>
+    <div class="yt-bar-controls">
+      <button type="button" class="st-iconbtn" id="bar-prev" title="Previous" aria-label="Previous"></button>
+      <button type="button" class="yt-bar-play" id="bar-play" title="Play or pause" aria-label="Play or pause"></button>
+      <button type="button" class="st-iconbtn" id="bar-next" title="Next" aria-label="Next"></button>
+    </div>
+    <div class="yt-bar-progress">
+      <span id="bar-cur">0:00</span>
+      <input type="range" id="bar-seek" min="0" max="100" step="1" value="0" aria-label="Position">
+      <span id="bar-dur">0:00</span>
+    </div>
+    <button type="button" class="st-btn yt-bar-show" id="bar-show">Show video</button>
+    <button type="button" class="st-iconbtn" id="bar-stop" title="Stop and close the player" aria-label="Stop"></button>
+  </div>
+
+  <aside class="st-panel yt-drawer" id="drawer" hidden aria-label="Channels and categories">
+    <div class="st-panel-head">
+      <div class="st-seg yt-tabs" role="tablist">
+        <button type="button" data-tab="channels" aria-selected="true">Channels</button>
+        <button type="button" data-tab="categories" aria-selected="false">Categories</button>
+      </div>
+      <button type="button" class="st-iconbtn" id="drawer-close" title="Close" aria-label="Close"></button>
+    </div>
+    <div class="st-panel-body yt-drawer-body" id="tab-channels">
+      <form class="yt-add" id="add">
+        <input class="yt-field" id="add-input" type="text" autocomplete="off" spellcheck="false" placeholder="Channel link or @handle" aria-label="Channel link or @handle">
+        <select class="yt-field yt-select" id="add-cat" aria-label="Category for the new channel"></select>
+        <button type="submit" class="st-btn st-btn-primary">Add</button>
+      </form>
+      <div class="yt-msg st-muted" id="add-msg"></div>
+      <label class="st-btn yt-import">Import from Google Takeout<input type="file" id="import" accept=".csv,text/csv" hidden></label>
+      <p class="yt-hint st-muted">In Takeout, export "YouTube and YouTube Music" &gt; subscriptions. The file is <span class="st-mono">subscriptions.csv</span>.</p>
+      <div class="yt-list-head">
+        <div class="st-label st-grow" id="count"></div>
+        <select class="yt-field yt-select" id="list-filter" aria-label="Show channels in"></select>
+      </div>
+      <div class="yt-channels" id="channel-list"></div>
+    </div>
+    <div class="st-panel-body yt-drawer-body" id="tab-categories" hidden>
+      <form class="yt-add" id="add-category">
+        <input class="yt-field" id="category-input" type="text" autocomplete="off" placeholder="New category" aria-label="New category name">
+        <button type="submit" class="st-btn st-btn-primary">Add</button>
+      </form>
+      <div class="yt-msg st-muted" id="category-msg"></div>
+      <div class="yt-channels" id="category-list"></div>
+      <p class="yt-hint st-muted">Removing a category doesn't remove its channels. They go back to Unsorted.</p>
+    </div>
+  </aside>
+  <script type="module" src="yt-page.js"></script>
+</body>
+</html>
