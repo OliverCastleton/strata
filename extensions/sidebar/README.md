@@ -12,6 +12,9 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 - Save a group, close it, and reopen it later with its subgroups and tab names
 - Search tabs and groups (Ctrl+F)
 - Icons-only rail: hover it to peek at the full sidebar
+- Soros inside the sidebar (the Soros button in the header or rail): Focus, Time and the assistant from Soros for
+  Strata, shown in place of the tab list, so you don't lose the sidebar to a second side panel. The back arrow returns
+  to your tabs
 - Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
 - Right-click a tab, group or saved group for every action

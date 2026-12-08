@@ -29,6 +29,15 @@ unzip -q "$tmp/ubol.zip" -d "$tmp/ubol"
 # The zip may hold the extension at its root or inside one folder.
 manifest="$(find "$tmp/ubol" -maxdepth 2 -name manifest.json | head -n1)"
 cp -r "$(dirname "$manifest")" "$out/ubol"
+# uBOL's release zip has no "key", so Chromium would derive its id from the install
+# folder. Pin it with a Strata key (id ajoibhlkgbpidobfedbbdddbicmeialo) so its
+# settings stay put whatever folder it is installed in.
+UBOL_KEY="MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsvuOlG+f8Aq9W7PGOc6o3onb6nXTCkiMdeQgBm+P1tVc4dluGfJ7g4+ciYJddSqwp+QJ18mYaXjvwWNduNuJWn6hG98/v/NnL/qRWL+tHgju5wZZ5AFTriy/ZRz17tGrNWZa96NIjirGZPo1CqA853/Up3+goXjbELyhhxd5Is2khbW+zMVwwzN2d7+XJCiCjWYOrBmWyWZNLg5gYmIuMuXRKCXgKZuYWdtab15DpUFH8Nk0fu4s9XSSsMzUycQzpM8reURMxvWENgcEzBtPLj1jeFHWcdudgw51UUriWoIfCvJrNtTDySQtmaINkpgQNKxQYq7mOzFrRhktBUZMowIDAQAB" node -e '
+  const fs = require("fs"), f = process.argv[1];
+  const m = JSON.parse(fs.readFileSync(f, "utf8"));
+  m.key = process.env.UBOL_KEY;
+  fs.writeFileSync(f, JSON.stringify(m, null, 2) + "\n");
+' "$out/ubol/manifest.json"
 rm -rf "$tmp"
 versions+=("ubol $tag ($asset)")
 

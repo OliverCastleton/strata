@@ -70,3 +70,10 @@ img.st-fav { background: none; object-fit: contain; }
 /* Asleep (unloaded to save memory): dimmed, reloads when opened. */
 .st-tab.is-asleep:not(.is-active) .st-fav, .st-rail-item.is-asleep .st-fav, .st-pin.is-asleep .st-fav { opacity: 0.45; filter: grayscale(1); }
 .st-tab.is-asleep:not(.is-active) .st-tab-title { color: var(--st-text-3); font-style: italic; }
+
+/* Soros inside the sidebar: the Soros panel in a frame, so both share the one side panel */
+.st-soros { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--st-chrome); }
+.st-soros[hidden] { display: none; }
+.st-soros iframe { flex: 1 1 auto; width: 100%; border: 0; background: transparent; }
+.st-soros-missing { margin: var(--st-space-6); color: var(--st-text-2); font-size: var(--st-fs-sm); line-height: 1.5; }
+.is-soros > .st-side, .is-soros > .st-rail { display: none !important; }

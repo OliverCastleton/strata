@@ -15,6 +15,7 @@ import {
   type TabInfo,
 } from "./model";
 import { MUTATE, type MutateMessage, type Op } from "./ops";
+import { SOROS_ID } from "../../shared/ids";
 import { allTabs, load, newId, onChange } from "./store";
 import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel, toggleNever, type SleepPrefs } from "./sleep";
 
@@ -751,6 +752,9 @@ function renderRail(): void {
   const add = iconBtn("plus", "New tab", "st-rail-item", 16);
   add.addEventListener("click", () => void chrome.tabs.create({ windowId }));
   rail.append(add);
+  const soros = iconBtn("soros", "Soros", "st-rail-item", 16);
+  soros.addEventListener("click", () => void showSoros(true));
+  rail.append(soros);
 }
 
 // Hover the rail to peek at the full sidebar: open after 140 ms, close 320 ms after leaving.
@@ -762,6 +766,34 @@ function setPeek(on: boolean, delay: number): void {
     if (!on && (menuOpen() || editing || drag || side.contains(document.activeElement))) return;
     side.classList.toggle("is-peek", on && state.compact);
   }, delay) as unknown as number;
+}
+
+// ---------------------------------------------------------------- Soros view
+
+// Chromium shows one side panel at a time, so the Soros panel lives inside the
+// sidebar instead of replacing it: Soros for Strata lets this extension frame
+// its panel.html (web_accessible_resources), and the frame keeps Soros's own
+// permissions and storage.
+const SOROS_PANEL = `chrome-extension://${SOROS_ID}/panel.html`;
+const sorosViewKey = () => `sidebar.view.${windowId}`;
+
+async function sorosInstalled(): Promise<boolean> {
+  try {
+    return (await fetch(SOROS_PANEL, { method: "HEAD" })).ok;
+  } catch {
+    return false;
+  }
+}
+
+async function showSoros(on: boolean): Promise<void> {
+  $("#app").classList.toggle("is-soros", on);
+  $("#soros-view").hidden = !on;
+  $("#soros").setAttribute("aria-pressed", String(on));
+  void chrome.storage.session.set({ [sorosViewKey()]: on ? "soros" : "tabs" });
+  if (!on || $("#soros-view").querySelector("iframe")) return;
+  const ok = await sorosInstalled();
+  $("#soros-missing").hidden = ok;
+  if (ok) $("#soros-view").append(h("iframe", { src: SOROS_PANEL, title: "Soros", attrs: { allow: "clipboard-write" } }));
 }
 
 // ---------------------------------------------------------------- render loop
@@ -831,6 +863,9 @@ async function main(): Promise<void> {
     void skinMenu(r.left, r.bottom + 4);
   });
   $("#compact").addEventListener("click", () => void mutate(["setCompact", !state.compact]));
+  $("#soros").addEventListener("click", () => void showSoros(true));
+  $("#soros-back").addEventListener("click", () => void showSoros(false));
+  if ((await chrome.storage.session.get(sorosViewKey()))[sorosViewKey()] === "soros") void showSoros(true);
   $("#rail").addEventListener("mouseenter", () => setPeek(true, 140));
   $("#rail").addEventListener("mouseleave", () => setPeek(false, 320));
   $("#side").addEventListener("mouseenter", () => {
@@ -841,6 +876,7 @@ async function main(): Promise<void> {
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
       e.preventDefault();
+      if ($("#app").classList.contains("is-soros")) void showSoros(false);
       if (state.compact) $("#side").classList.add("is-peek");
       $<HTMLInputElement>("#search").focus();
     }

@@ -4,7 +4,8 @@ name: extensions
 # uBlock Origin Lite) into strata-extensions.zip and publish it to the
 # "extensions-latest" release. The installers download it next to the browser,
 # so extension updates never need a browser rebuild. Runs weekly too, to pick
-# up new uBlock Origin Lite releases.
+# up new uBlock Origin Lite releases. Playwright smoke tests (extensions/e2e) must
+# pass before anything is published.
 on:
   push:
     branches: [main]
@@ -40,6 +41,14 @@ jobs:
         run: scripts/bundle_extensions.sh
       - name: Check every extension has a manifest
         run: for d in sidebar home soros ubol; do test -f "out/strata-extensions/$d/manifest.json"; done
+      - name: Install Playwright
+        working-directory: extensions/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Smoke tests (Playwright, all bundled extensions in Chromium)
+        working-directory: extensions/e2e
+        env:
+          STRATA_EXTENSIONS: ${{ github.workspace }}/out/strata-extensions
+        run: npx playwright test
       - name: Checksums
         run: cd out && sha256sum strata-extensions.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4

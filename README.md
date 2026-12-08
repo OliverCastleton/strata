@@ -64,7 +64,7 @@ Their IDs are fixed by the `key` in each manifest, so settings survive updates:
 | Strata Sidebar | `dbfeglhhacjlleaobblehlgidplpjdfg` |
 | Strata Home | `hbmmfcklpgpdbfknjhgileofcmefanhp` |
 | Soros for Strata | `hecgimlechlkknoemokhdjidaajaddia` |
-| uBlock Origin Lite | `kkelecmkfjnphbclbpekkhnndgidcakg` (same as the Web Store) |
+| uBlock Origin Lite | `ajoibhlkgbpidobfedbbdddbicmeialo` (Strata's own key, added by `bundle_extensions.sh`) |
 
 ## Building locally
 
