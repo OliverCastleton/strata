@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canon, checkServer, flattenBookmarks, groupItems, lastSyncText, localChanges, localRoots, nextBase,
-  isKnownKind, normalizeSyncState, parentsFirst, remoteToApply, type BNode, type Row,
+  isKnownKind, metaItems, normalizeSyncState, parentsFirst, remoteToApply, type BNode, type Row,
 } from "../src/sync";
 
 const tree: BNode[] = [{
@@ -101,12 +101,13 @@ describe("sync", () => {
 
 describe("rows of kinds this build doesn't know", () => {
   // A newer Strata may sync other kinds. This build must leave them alone, never send them back as deleted.
-  const meta = { kind: "meta", id: "abc", data: { note: "n" }, deleted: false, changed_at: "2026-12-07T10:00:00Z", device: "PC", seq: 2 } as unknown as Row;
+  const meta = { kind: "future", id: "abc", data: { note: "n" }, deleted: false, changed_at: "2026-12-07T10:00:00Z", device: "PC", seq: 2 } as unknown as Row;
 
-  it("knows only bookmark and group", () => {
+  it("knows bookmark, group and meta only", () => {
     expect(isKnownKind("bookmark")).toBe(true);
     expect(isKnownKind("group")).toBe(true);
-    expect(isKnownKind("meta")).toBe(false);
+    expect(isKnownKind("meta")).toBe(true);
+    expect(isKnownKind("future")).toBe(false);
   });
 
   it("pulls an unknown row, then pushes no change for it", () => {
@@ -119,13 +120,19 @@ describe("rows of kinds this build doesn't know", () => {
   });
 
   it("never tombstones an unknown kind an earlier build already recorded", () => {
-    const state = normalizeSyncState({ base: { "meta:abc": canon({ note: "n" }) } });
+    const state = normalizeSyncState({ base: { "future:abc": canon({ note: "n" }) } });
     expect(localChanges([], state, Date.now())).toEqual([]);
     expect(nextBase(state.base, [], [], [])).toEqual({});
   });
 
   it("ignores an unknown tombstone", () => {
     const gone = { ...meta, deleted: true } as Row;
-    expect(remoteToApply([gone], { "meta:abc": "x" })).toEqual([]);
+    expect(remoteToApply([gone], { "future:abc": "x" })).toEqual([]);
+  });
+});
+
+describe("library metadata items", () => {
+  it("syncs non-empty entries by sync id", () => {
+    expect(metaItems({ a: { note: "x" }, b: {} })).toEqual([{ kind: "meta", id: "a", data: { note: "x" } }]);
   });
 });

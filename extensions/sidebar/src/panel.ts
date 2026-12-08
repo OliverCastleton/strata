@@ -6,12 +6,13 @@ import {
   buildTree,
   countSavedTabs,
   filterTree,
+  snapshotGroup,
   restoreSteps,
   type Color,
   type Group,
   type GroupId,
   type Node,
-  type SavedGroup,
+  type SavedNode,
   type State,
   type TabInfo,
 } from "./model";
@@ -19,6 +20,9 @@ import { MUTATE, type MutateMessage, type Op } from "./ops";
 import { allTabs, load, newId, onChange } from "./store";
 import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel, toggleNever, type SleepPrefs } from "./sleep";
 import { MIRROR_KEY, QUIET, normalizeMirror } from "./mirror";
+import { META_KEY, SAVE_GROUP, countPages, folderToNode, normalizeMeta, topGroups, unsortedPages, folderColor, type MetaStore } from "./library";
+import { SYNC_STATE_KEY, type BNode } from "./sync";
+
 import { closeMenu, menuOpen, openMenu, type MenuEntry, type OpenOpts } from "./menu";
 import {
   blockMovePlan, canNest, containerAt, depthRange, dropZone, findNode, groupKey, reorder, siblingsOf, subgroupsOf, tabKey,
@@ -515,11 +519,11 @@ function emptySpaceMenu(): MenuEntry[] {
   ];
 }
 
-function savedMenu(sv: SavedGroup): MenuEntry[] {
+function libraryGroupMenu(folder: BNode): MenuEntry[] {
   return [
-    { label: "Reopen in this window", icon: "reopen", action: () => void restoreSaved(sv) },
-    { sep: true },
-    { label: "Delete saved group", icon: "trash", danger: true, action: () => void mutate(["deleteSaved", sv.id]) },
+    { head: folder.title, sub: `${countPages(folder)} saved`, color: folderColor(folder.title, lib.meta[lib.map[folder.id]]) },
+    { label: "Open all as a group", icon: "reopen", action: () => void openFolder(folder) },
+    { label: "Open in bookmarks", icon: "folder", action: () => void chrome.tabs.create({ url: `chrome://bookmarks/?id=${folder.id}` }) },
   ];
 }
 
@@ -577,13 +581,34 @@ async function newTabIn(id: GroupId): Promise<void> {
   if (t.id !== undefined) await mutate(["assignTab", { id: t.id!, url: t.pendingUrl ?? "", windowId }, id]);
 }
 
+/** Save group: its tabs go into the library (a bookmark folder with the same name), adding only new pages. */
 async function saveGroupNow(id: GroupId): Promise<void> {
-  await mutate(["saveGroup", id, tabs, newId(), Date.now()]);
-  flash(`Saved “${state.groups[id]?.name ?? "group"}”`);
+  const node = snapshotGroup(state, id, tabs);
+  const res = await chrome.runtime.sendMessage<{ type: string; node: SavedNode }, { ok: boolean; added?: number; error?: string }>({ type: SAVE_GROUP, node });
+  if (!res?.ok) {
+    flash("Couldn't save the group");
+    return;
+  }
+  flash(res.added ? `Saved “${node.name}”` : `“${node.name}” is already saved`);
 }
 
-async function restoreSaved(saved: SavedGroup): Promise<void> {
-  const steps = restoreSteps(saved.root);
+/** Open a library folder as a live group. Above 20 pages, ask first. */
+async function openFolder(folder: BNode, ask = true): Promise<void> {
+  const node = folderToNode(folder, lib.map, lib.meta);
+  const n = countSavedTabs(node);
+  if (ask && n > 20) {
+    menuAt(null, document.querySelector<HTMLElement>("#saved .st-label"), [
+      { head: `Open ${n} pages?` },
+      { label: "Open all as a group", icon: "reopen", action: () => void openFolder(folder, false) },
+      { label: "Cancel", icon: "close", action: () => undefined },
+    ]);
+    return;
+  }
+  await restoreSaved(node);
+}
+
+async function restoreSaved(root: SavedNode): Promise<void> {
+  const steps = restoreSteps(root);
   const groupIds = new Map<string, GroupId>();
   const created: { groupKey: string; tab: chrome.tabs.Tab; customTitle?: string }[] = [];
   for (const step of steps) {
@@ -966,14 +991,31 @@ function renderTabs(): void {
   if (hadFocus && !list.contains(document.activeElement)) focusRow(focusKey);
 }
 
+/** The library, as far as the sidebar needs it. */
+const lib: { tree: BNode[]; map: Record<string, string>; meta: MetaStore } = { tree: [], map: {}, meta: {} };
+
+async function loadLibrary(): Promise<void> {
+  const got = await chrome.storage.local.get([META_KEY, SYNC_STATE_KEY]);
+  lib.tree = (await chrome.bookmarks.getTree()) as BNode[];
+  lib.meta = normalizeMeta(got[META_KEY]);
+  lib.map = ((got[SYNC_STATE_KEY] as { map?: Record<string, string> } | undefined)?.map) ?? {};
+}
+
+/** Newest change of anything inside a folder. */
+function touched(n: BNode & { dateGroupModified?: number; dateAdded?: number }): number {
+  return Math.max(n.dateGroupModified ?? 0, n.dateAdded ?? 0, ...(n.children ?? []).map((c) => touched(c)));
+}
+
 function renderSaved(): void {
   const box = $("#saved");
   box.className = "st-saved" + (savedOpen ? "" : " is-closed");
+  const groups = topGroups(lib.tree, lib.map, lib.meta).sort((a, b) => touched(b) - touched(a));
+  const loose = unsortedPages(lib.tree);
   const label = h(
     "button",
     { type: "button", className: "st-label", attrs: { "aria-expanded": String(savedOpen) } },
-    h("span", { className: "st-grow", textContent: "Saved groups" }),
-    h("span", { className: "st-kbd", textContent: String(state.saved.length) }),
+    h("span", { className: "st-grow", textContent: "Saved" }),
+    h("span", { className: "st-kbd", textContent: String(groups.length) }),
     icon("chevron", 12),
   );
   label.addEventListener("click", () => {
@@ -982,39 +1024,41 @@ function renderSaved(): void {
   });
   box.replaceChildren(label);
   if (!savedOpen) return;
-  if (!state.saved.length) {
-    box.append(h("div", { className: "st-empty", textContent: "Right-click a group and choose Save group to reopen it later." }));
+  if (!groups.length && !loose.length) {
+    box.append(h("div", { className: "st-empty", textContent: "Right-click a group and choose Save group to keep it here." }));
+    return;
   }
-  for (const sv of state.saved) {
-    const n = countSavedTabs(sv.root);
-    const when = new Date(sv.savedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-    const row = h(
+  const row = (name: string, color: string, count: number, title: string, onOpen: () => void, menu?: () => MenuEntry[]) => {
+    const r = h(
       "button",
-      {
-        type: "button",
-        className: "st-saved-row",
-        title: `Reopen “${sv.root.name}” (${n} tabs, saved ${when})`,
-        attrs: { "aria-label": `Reopen ${sv.root.name}, ${n} tabs` },
-      },
-      h("span", { className: `st-stack st-g-${sv.root.color}`, attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i")),
-      h("span", { className: "st-grow st-ellipsis", textContent: sv.root.name }),
-      h("span", { className: "st-kbd", textContent: String(n) }),
-      icon("reopen", 13),
+      { type: "button", className: "st-saved-row", title, attrs: { "aria-label": `${name}, ${count} saved` } },
+      h("span", { className: `st-stack st-g-${color}`, attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i")),
+      h("span", { className: "st-grow st-ellipsis", textContent: name }),
+      h("span", { className: "st-kbd", textContent: String(count) }),
     );
-    row.addEventListener("click", () => void restoreSaved(sv));
-    const menu = (e: MouseEvent | null) => menuAt(e, row, savedMenu(sv), () => row.isConnected && row.focus());
-    row.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      menu(e);
-    });
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    r.addEventListener("click", onOpen);
+    if (menu) {
+      const open = (e: MouseEvent | null) => menuAt(e, r, menu(), () => r.isConnected && r.focus());
+      r.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        menu(null);
-      }
-    });
-    box.append(row);
+        open(e);
+      });
+      r.addEventListener("keydown", (e) => {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          e.preventDefault();
+          open(null);
+        }
+      });
+    }
+    box.append(r);
+  };
+  const bookmarks = (id?: string) => () => void chrome.tabs.create({ url: id ? `chrome://bookmarks/?id=${id}` : "chrome://bookmarks/" });
+  if (loose.length) row("Unsorted", "grey", loose.length, "Pages saved outside any group", bookmarks());
+  for (const f of groups.slice(0, 5)) {
+    const color = folderColor(f.title, lib.meta[lib.map[f.id]]);
+    row(f.title, color, countPages(f), `Open all of “${f.title}” as a group`, () => void openFolder(f), () => libraryGroupMenu(f));
   }
+  if (groups.length > 5) row("All groups", "grey", groups.length, "Show every saved group", bookmarks());
 }
 
 // ---------------------------------------------------------------- tree keyboard
@@ -1199,6 +1243,15 @@ function refresh(): void {
   }, 30);
 }
 
+let libTimer: ReturnType<typeof setTimeout> | undefined;
+function refreshLibrary(): void {
+  clearTimeout(libTimer);
+  libTimer = setTimeout(async () => {
+    await loadLibrary();
+    renderSaved();
+  }, 150);
+}
+
 // ---------------------------------------------------------------- start
 
 function fillIcons(): void {
@@ -1212,7 +1265,7 @@ async function main(): Promise<void> {
   await applyKit();
   fillIcons();
   windowId = (await chrome.windows.getCurrent()).id ?? -1;
-  [state, tabs] = await Promise.all([load(), allTabs()]);
+  [state, tabs] = await Promise.all([load(), allTabs(), loadLibrary()]);
   const got = await chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
   sleepPrefs = normalizeSleep(got[SLEEP_KEY]);
   mirrorOn = normalizeMirror(got[MIRROR_KEY]).on;
@@ -1220,7 +1273,11 @@ async function main(): Promise<void> {
     if (area !== "local") return;
     if (c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
     if (c[MIRROR_KEY]) mirrorOn = normalizeMirror(c[MIRROR_KEY].newValue).on;
+    if (c[META_KEY] || c[SYNC_STATE_KEY]) refreshLibrary();
   });
+  for (const ev of [chrome.bookmarks.onCreated, chrome.bookmarks.onRemoved, chrome.bookmarks.onChanged, chrome.bookmarks.onMoved, chrome.bookmarks.onChildrenReordered]) {
+    (ev as unknown as { addListener(cb: () => void): void }).addListener(refreshLibrary);
+  }
 
   $<HTMLInputElement>("#search").addEventListener("input", (e) => {
     query = (e.target as HTMLInputElement).value;

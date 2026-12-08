@@ -14,13 +14,13 @@ export const SYNC_KEY = "strata.sync";             // settings
 export const SYNC_STATE_KEY = "strata.sync.state"; // cursor, base, bookmark id map, dirty times, last result
 export const SYNC_NOW = "strata.sync.now";
 
-export type Kind = "bookmark" | "group";
+export type Kind = "bookmark" | "group" | "meta";
 
 /**
  * The kinds this build understands. Rows of any other kind (written by a newer Strata) are left alone:
  * never applied, never kept in the base and never sent back as deleted, so an older build can't erase them.
  */
-export const KNOWN_KINDS: readonly Kind[] = ["bookmark", "group"];
+export const KNOWN_KINDS: readonly Kind[] = ["bookmark", "group", "meta"];
 export const isKnownKind = (k: unknown): k is Kind => (KNOWN_KINDS as readonly unknown[]).includes(k);
 const knownKey = (key: string) => isKnownKind(key.slice(0, key.indexOf(":")));
 
@@ -181,6 +181,13 @@ export function flattenBookmarks(tree: BNode[], map: Record<string, string>, new
     if (r) walk(top, r);
   }
   return { items, map: next };
+}
+
+/** Library metadata, one item per bookmark or folder (by its sync id). Empty entries aren't synced. */
+export function metaItems(store: Record<string, object>): Item[] {
+  return Object.entries(store)
+    .filter(([, m]) => m && Object.keys(m).length > 0)
+    .map(([id, data]) => ({ kind: "meta" as const, id, data }));
 }
 
 export function groupItems(saved: SavedGroup[]): Item[] {

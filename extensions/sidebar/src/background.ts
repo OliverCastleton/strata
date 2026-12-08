@@ -6,7 +6,9 @@ import { MUTATE, applyOps, type MutateMessage } from "./ops";
 import { allTabs, load, newId, update } from "./store";
 import { MIRROR_KEY, MIRROR_MAP_KEY, QUIET, adopt, groupEditedNatively, normalizeMirror, pathOf, plan, tabMovedNatively, type MirrorMap, type NTab } from "./mirror";
 import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
-import { isApplying, markBookmark, markGroup, syncIfOn, syncNow } from "./sync-worker";
+import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syncNow } from "./sync-worker";
+import { SAVE_GROUP, forgetIndex, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
+import { META_KEY } from "./library";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 
@@ -34,8 +36,12 @@ chrome.tabs.onReplaced.addListener((added, removed) => {
   void update((s) => replaceTab(s, removed, added));
 });
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.url) void update((s) => noteUrl(s, { id: tabId, url: change.url! }));
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url) {
+    void update((s) => noteUrl(s, { id: tabId, url: change.url! }));
+    // Opening a saved page from anywhere counts (at most once a day).
+    void noteVisit(change.url, tab.incognito);
+  }
 });
 
 chrome.tabs.onAttached.addListener((tabId, info) => {
@@ -97,6 +103,30 @@ const bookmarkChanged = (id: string) => {
   syncSoon();
 };
 chrome.bookmarks.onCreated.addListener(() => !isApplying() && syncSoon());
+
+// Library: every bookmark gets a stable id; the address index is rebuilt after any change.
+let idsTimer: ReturnType<typeof setTimeout> | undefined;
+function libraryChanged(): void {
+  forgetIndex();
+  clearTimeout(idsTimer);
+  idsTimer = setTimeout(() => void ensureIds(), 1_000);
+}
+for (const ev of [chrome.bookmarks.onCreated, chrome.bookmarks.onRemoved, chrome.bookmarks.onChanged, chrome.bookmarks.onMoved]) {
+  (ev as unknown as { addListener(cb: () => void): void }).addListener(libraryChanged);
+}
+async function startLibrary(): Promise<void> {
+  await trackingStart();
+  await ensureIds();
+  await migrateSaved();
+}
+chrome.runtime.onStartup.addListener(() => void startLibrary());
+chrome.runtime.onInstalled.addListener(() => void startLibrary());
+
+chrome.runtime.onMessage.addListener((msg: { type?: string; node?: import("./model").SavedNode }, _sender, sendResponse) => {
+  if (msg?.type !== SAVE_GROUP || !msg.node) return false;
+  saveGroupToLibrary(msg.node).then((added) => sendResponse({ ok: true, added }), (e: unknown) => sendResponse({ ok: false, error: String(e) }));
+  return true;
+});
 chrome.bookmarks.onChanged.addListener(bookmarkChanged);
 chrome.bookmarks.onMoved.addListener(bookmarkChanged);
 chrome.bookmarks.onRemoved.addListener(bookmarkChanged);
@@ -112,6 +142,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
     .concat([...before.keys()].filter((id) => !after.has(id)));
   if (!touched.length) return;
   touched.forEach(markGroup);
+  syncSoon();
+  // Saved groups that came from an older build go into the library too.
+  void migrateSaved();
+});
+
+// Library metadata changed: remember which entries, for sync.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[META_KEY] || isApplying()) return;
+  const before = (changes[META_KEY].oldValue ?? {}) as Record<string, unknown>;
+  const after = (changes[META_KEY].newValue ?? {}) as Record<string, unknown>;
+  const touched = new Set<string>();
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) if (canon(before[k]) !== canon(after[k])) touched.add(k);
+  if (!touched.size) return;
+  touched.forEach(markMeta);
   syncSoon();
 });
 
