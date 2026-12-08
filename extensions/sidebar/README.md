@@ -21,7 +21,9 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   picker (M), archive and restore (A), delete with Undo and Ctrl+Z (about 20 steps), suggested groups for unsorted
   pages, search across titles, notes, sites and groups, and Tidy: a short review of pages that have probably done
   their job (never opened, not opened for months, failed to load, or past their date). Smooth with 5 000 bookmarks.
-- Search tabs and groups (Ctrl+F)
+- Search (Ctrl+F) shows sectioned results instead of the tree: Open now, Saved, Groups, Web (DuckDuckGo), with a
+  Go to row for addresses. An open tab is always offered before a saved copy would open twice. Tab searches only
+  saved pages, Esc clears and then leaves. Nothing leaves the machine until you pick the Web row.
 - Icons-only rail: hover it to peek at the full sidebar
 - Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup

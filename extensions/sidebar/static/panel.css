@@ -107,3 +107,17 @@ img.st-fav { background: none; object-fit: contain; }
 .st-saved.is-hover { box-shadow: inset 0 0 0 1px var(--st-accent); border-radius: var(--st-radius-sm); }
 @media (prefers-reduced-motion: reduce) { .st-save.st-save-side { animation: none; } }
 .st-save .st-input input:focus, .st-save .st-input input:focus-visible { outline: none; box-shadow: none; }
+
+/* finder (spec 03): sectioned results replace the tree while the search has text */
+.st-find { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--st-space-1); scrollbar-width: thin; }
+.st-find[hidden], .st-tabs[hidden] { display: none; }
+.st-find .st-label { padding: var(--st-space-4) var(--st-space-4) var(--st-space-2); }
+.st-find .st-hit { min-height: 40px; padding: var(--st-space-2) var(--st-space-4); gap: var(--st-space-4); text-align: left; }
+.st-find .st-hit > svg { flex: none; color: var(--st-text-3); }
+.st-find .st-hit .st-fav { width: 16px; height: 16px; background: none; }
+.st-find .st-path { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.st-find .st-hit.is-selected .st-path { background: color-mix(in srgb, var(--g) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g) 40%, transparent); }
+.st-saved-chip { flex: none; }
+.st-saved-chip[hidden] { display: none; }
+.st-find .st-two > span:first-child { font-size: var(--st-fs-md); color: var(--st-text); }
+.st-find .st-two > .st-sub { font-size: var(--st-fs-xs); }

@@ -5,7 +5,6 @@
 import {
   buildTree,
   countSavedTabs,
-  filterTree,
   snapshotGroup,
   restoreSteps,
   type Color,
@@ -22,9 +21,13 @@ import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel,
 import { MIRROR_KEY, QUIET, normalizeMirror } from "./mirror";
 import { META_KEY, SAVE_GROUP, countPages, folderToNode, normalizeMeta, topGroups, unsortedPages, folderColor, type MetaStore } from "./library";
 import { SYNC_STATE_KEY, type BNode } from "./sync";
-import { canSave, countUnder, flattenLib, type Lib } from "./libview";
-import { libOp, openLibrary } from "./libproto";
+import { canSave, countUnder, flattenLib, shortUrl, siteOf, type Lib } from "./libview";
+import { CARD_KEY, libOp, openLibrary, type SaveCard } from "./libproto";
+import { find, flatRows, groupLine, mergeGroups, type FindRow, type FindSection, type FindTab } from "./finder";
+import { openUrl } from "./open";
+import type { Prepared } from "./libview";
 import { openGroup } from "./open";
+import { normalizeUrl } from "./library";
 import { cardOpen, initCard } from "./card";
 
 import { closeMenu, menuOpen, openMenu, type MenuEntry, type OpenOpts } from "./menu";
@@ -658,7 +661,7 @@ async function openFolderAt(folder: BNode, container: GroupId | null, anchor: An
   const id = await restoreSaved(folderToNode(folder, lib.map, lib.meta));
   if (!id) return;
   [state, tabs] = await Promise.all([load(), allTabs()]);
-  tree = filterTree(buildTree(state, windowId, tabs), query);
+  tree = buildTree(state, windowId, tabs);
   await moveItem(groupKey(id), container, anchor);
 }
 
@@ -970,7 +973,7 @@ function renderPins(): void {
 function signature(): string {
   const strip = (list: Node[]): unknown =>
     list.map((n) => (n.kind === "tab" ? [n.tab.id, n.title, n.tab.url, n.tab.active, n.tab.audible, n.tab.muted, n.tab.discarded, state.tabs[String(n.tab.id)]?.customTitle] : [n.group.id, n.group.name, n.group.color, n.tabCount, strip(n.children)]));
-  return JSON.stringify([strip(tree), query]);
+  return JSON.stringify(strip(tree));
 }
 
 function focusRow(key: string | undefined): void {
@@ -991,7 +994,7 @@ function renderTabs(): void {
   const list = $("#tabs");
   const hadFocus = list.contains(document.activeElement);
   const scroll = list.scrollTop;
-  tree = filterTree(buildTree(state, windowId, tabs), query);
+  tree = buildTree(state, windowId, tabs);
   rows = visibleRows(tree);
   const sig = signature();
   if (sig === lastSig) {
@@ -999,14 +1002,13 @@ function renderTabs(): void {
     for (const g of Object.values(state.groups)) {
       const box = list.querySelector<HTMLElement>(`[data-group="${CSS.escape(g.id)}"]`);
       if (!box) continue;
-      box.classList.toggle("is-collapsed", g.collapsed && !query);
-      box.querySelector(":scope > .st-group-head")?.setAttribute("aria-expanded", String(!g.collapsed || !!query));
+      box.classList.toggle("is-collapsed", g.collapsed);
+      box.querySelector(":scope > .st-group-head")?.setAttribute("aria-expanded", String(!g.collapsed));
     }
   } else {
     lastSig = sig;
     list.replaceChildren();
     for (const n of tree) list.append(renderNode(n));
-    if (!tree.length && query) list.append(h("div", { className: "st-empty", textContent: "No tabs match." }));
     const add = h(
       "div",
       { className: "st-tab st-newtab" },
@@ -1193,6 +1195,262 @@ async function dropTabOnSaved(tab: TabInfo, where: string): Promise<void> {
   });
 }
 
+// ---------------------------------------------------------------- finder (spec 03)
+
+let savedOnly = false;
+let findSections: FindSection[] = [];
+let findSel = 0;
+let libView: Lib | null = null;
+const findCache = new Map<string, Prepared>();
+
+function view(): Lib {
+  libView ??= flattenLib(lib.tree, lib.map, lib.meta);
+  return libView;
+}
+
+function findTabs(): FindTab[] {
+  return tabs
+    .map((t) => {
+      const m = state.tabs[String(t.id)];
+      const g = m?.groupId ? state.groups[m.groupId] : undefined;
+      return { id: t.id, title: t.title, custom: m?.customTitle, url: t.url, path: g ? groupPath(g.id).split(" / ") : [], color: g?.color, lastAccessed: (t as TabInfo & { lastAccessed?: number }).lastAccessed };
+    });
+}
+
+function findGroups() {
+  const v = view();
+  const live = Object.values(state.groups).map((g) => ({ id: g.id, path: groupPath(g.id).split(" / "), color: g.color, open: tabsUnder(g.id).length }));
+  const folders = v.folders.filter((f) => !f.archived).map((f) => ({ id: f.id, path: [...f.path, f.title], color: f.color, saved: countUnder(v, f.id).pages }));
+  return mergeGroups(live, folders);
+}
+
+function clearFinder(): void {
+  const input = $<HTMLInputElement>("#search");
+  input.value = query = "";
+  savedOnly = false;
+  renderFinder();
+}
+
+function renderFinder(): void {
+  const box = $("#find");
+  const input = $<HTMLInputElement>("#search");
+  $("#saved-chip").hidden = !savedOnly;
+  input.placeholder = savedOnly ? "Search saved pages" : "Search tabs and saved";
+  const on = !!query.trim();
+  box.hidden = !on;
+  $("#tabs").hidden = on;
+  input.setAttribute("aria-expanded", String(on));
+  if (!on) {
+    findSections = [];
+    box.replaceChildren();
+    input.removeAttribute("aria-activedescendant");
+    return;
+  }
+  const v = view();
+  findSections = find({ query, tabs: findTabs(), pages: v.pages, meta: lib.meta, groups: findGroups(), savedOnly, cache: findCache });
+  const flat = flatRows(findSections);
+  findSel = Math.max(0, Math.min(findSel, flat.length - 1));
+  box.replaceChildren();
+  let i = 0;
+  if (!flat.length) box.append(h("div", { className: "st-empty", textContent: "Nothing saved matches." }));
+  for (const sec of findSections) {
+    if (sec.title !== "Go to") box.append(h("div", { className: "st-label", textContent: sec.title, attrs: { role: "presentation" } }));
+    for (const row of sec.rows) box.append(findRow(row, i++));
+  }
+  const sel = document.getElementById(`find-${findSel}`);
+  if (sel) {
+    input.setAttribute("aria-activedescendant", sel.id);
+    sel.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function lastChip(path: string[], color: string | undefined): HTMLElement | null {
+  if (!path.length) return null;
+  return h("span", { className: `st-path st-g-${color ?? "grey"}`, textContent: path[path.length - 1], title: path.join(" / ") });
+}
+
+function findRow(row: FindRow, i: number): HTMLElement {
+  let lead: HTMLElement | SVGSVGElement;
+  let main: string;
+  let sub: string;
+  let tail: HTMLElement | null = null;
+  switch (row.kind) {
+    case "go":
+      lead = icon("reopen", 15);
+      main = shortUrl(row.url);
+      sub = "Go to this address";
+      break;
+    case "tab":
+      lead = fav(row.tab.url);
+      main = row.tab.custom || row.tab.title || shortUrl(row.tab.url);
+      sub = "Switch to this tab";
+      tail = lastChip(row.tab.path, row.tab.color);
+      break;
+    case "saved": {
+      lead = fav(row.page.url);
+      main = row.page.title || shortUrl(row.page.url);
+      sub = [row.note ? `“${row.note}”` : "", siteOf(row.page.url)].filter(Boolean).join(" · ");
+      const color = (view().byId.get(row.page.pathIds[row.page.pathIds.length - 1] ?? "") as { color?: string } | undefined)?.color;
+      tail = lastChip(row.page.path, color) ?? lastChip(["Unsorted"], "grey");
+      break;
+    }
+    case "group":
+      lead = h("span", { className: `st-stack st-g-${row.group.color}`, attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i"));
+      main = row.group.path[row.group.path.length - 1];
+      sub = groupLine(row.group);
+      tail = h("span", { className: "st-kbd", textContent: row.group.open ? "Switch" : "Open all" });
+      break;
+    case "web":
+      lead = icon("search", 15);
+      main = row.text;
+      sub = "Search DuckDuckGo";
+      break;
+  }
+  const b = h("button", { type: "button", id: `find-${i}`, className: `st-hit${i === findSel ? " is-selected" : ""}`, tabIndex: -1, attrs: { role: "option", "aria-selected": String(i === findSel) } },
+    lead, h("span", { className: "st-two" }, h("span", { textContent: main }), h("span", { className: "st-sub", textContent: sub })), tail);
+  b.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the field
+  b.addEventListener("click", (e) => void goRow(row, e.ctrlKey || e.metaKey));
+  b.addEventListener("mousemove", () => {
+    if (findSel === i) return;
+    findSel = i;
+    document.querySelectorAll("#find .st-hit").forEach((x, j) => {
+      x.classList.toggle("is-selected", j === i);
+      x.setAttribute("aria-selected", String(j === i));
+    });
+  });
+  b.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    findSel = i;
+    menuAt(e, b, findMenu(row), () => $("#search").focus());
+  });
+  return b;
+}
+
+/** Open an address: reuse this window's new tab page if it is the active tab, else a new tab. */
+async function openHere(url: string, background: boolean): Promise<void> {
+  const active = tabs.find((t) => t.windowId === windowId && t.active);
+  if (!background && active && /^(chrome|edge):\/\/newtab|^chrome-extension:\/\/[^/]+\/(newtab|home)\.html|^about:blank/.test(active.url)) {
+    await chrome.tabs.update(active.id, { url });
+    return;
+  }
+  await chrome.tabs.create({ windowId, url, active: !background });
+}
+
+async function goRow(row: FindRow, newTab: boolean): Promise<void> {
+  switch (row.kind) {
+    case "go":
+      await openHere(row.url, newTab);
+      break;
+    case "tab":
+      await chrome.tabs.update(row.tab.id, { active: true });
+      await chrome.windows.update((tabById(row.tab.id)?.windowId ?? windowId), { focused: true }).catch(() => {});
+      break;
+    case "saved": {
+      // An open copy always wins (find() already lists it as a tab); openUrl checks again.
+      const open = tabs.find((t) => normalizeUrl(t.url) === normalizeUrl(row.page.url));
+      if (open) await chrome.tabs.update(open.id, { active: true });
+      else if (newTab) await chrome.tabs.create({ windowId, url: row.page.url, active: false });
+      else await openHere(row.page.url, false);
+      break;
+    }
+    case "group": {
+      const g = row.group;
+      const first = g.liveId ? tabsUnder(g.liveId).sort((a, b) => a.index - b.index)[0] : undefined;
+      if (first) {
+        await chrome.tabs.update(first.id, { active: true });
+        if (state.groups[g.liveId!]?.collapsed) await mutate(["toggleCollapsed", g.liveId!]);
+      } else if (g.folderId) {
+        const f = findBNode(lib.tree, g.folderId);
+        if (f) await openFolder(f);
+      }
+      break;
+    }
+    case "web":
+      await openHere(`https://duckduckgo.com/?q=${encodeURIComponent(row.text)}`, newTab);
+      break;
+  }
+  if (!newTab) clearFinder();
+}
+
+function findMenu(row: FindRow): MenuEntry[] {
+  switch (row.kind) {
+    case "tab":
+      return [
+        { label: "Switch to tab", icon: "reopen", kbd: "Enter", action: () => void goRow(row, false) },
+        { label: "Close tab", icon: "close", danger: true, action: () => void chrome.tabs.remove(row.tab.id) },
+      ];
+    case "saved":
+      return [
+        { label: "Open", icon: "reopen", kbd: "Enter", action: () => void goRow(row, false) },
+        { label: "Open in background", icon: "reopen", kbd: "Ctrl Enter", action: () => void goRow(row, true) },
+        { label: "Show in library", icon: "folder", action: () => void openLibrary({ id: row.page.id }, windowId) },
+        { label: "Edit", icon: "pencil", action: () => void editSaved(row.page) },
+      ];
+    case "group":
+      return [
+        { label: row.group.open ? "Switch to group" : "Open all", icon: "reopen", kbd: "Enter", action: () => void goRow(row, false) },
+        ...(row.group.folderId ? [{ label: "Show in library", icon: "folder", action: () => void openLibrary({ id: row.group.folderId }, windowId) } as MenuEntry] : []),
+      ];
+    default:
+      return [{ label: "Open", icon: "reopen", kbd: "Enter", action: () => void goRow(row, false) }];
+  }
+}
+
+/** Edit a saved page in the save card. */
+async function editSaved(p: { id: string; sid: string; title: string; url: string; path: string[] }): Promise<void> {
+  const card: SaveCard = { at: Date.now(), id: p.id, sid: p.sid, title: p.title, url: p.url, path: p.path, already: true, others: [], windowId };
+  clearFinder();
+  await chrome.storage.session.set({ [CARD_KEY]: card });
+}
+
+function setupFinder(): void {
+  const input = $<HTMLInputElement>("#search");
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", "find");
+  input.setAttribute("aria-autocomplete", "list");
+  input.addEventListener("input", () => {
+    query = input.value;
+    findSel = 0;
+    renderFinder();
+  });
+  input.addEventListener("keydown", (e) => {
+    const flat = flatRows(findSections);
+    if (e.key === "Tab" && !e.shiftKey && (query.trim() || savedOnly)) {
+      // Tab: search only saved pages (a chip shows in the field).
+      e.preventDefault();
+      savedOnly = !savedOnly;
+      findSel = 0;
+      renderFinder();
+      return;
+    }
+    if (e.key === "Backspace" && !input.value && savedOnly) {
+      e.preventDefault();
+      savedOnly = false;
+      renderFinder();
+      return;
+    }
+    if (!flat.length) {
+      if (e.key === "ArrowDown" && rows.length) {
+        e.preventDefault();
+        focusRow(rows[0].key);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      findSel = (findSel + (e.key === "ArrowDown" ? 1 : -1) + flat.length) % flat.length;
+      renderFinder();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      void goRow(flat[findSel], e.ctrlKey || e.metaKey);
+    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const el = document.getElementById(`find-${findSel}`);
+      if (el) menuAt(null, el, findMenu(flat[findSel]), () => input.focus());
+    }
+  });
+}
+
 // ---------------------------------------------------------------- tree keyboard
 
 function onTreeKey(e: KeyboardEvent): void {
@@ -1348,6 +1606,7 @@ async function render(force = false): Promise<void> {
   renderPins();
   renderTabs();
   renderSaved();
+  if (query.trim()) renderFinder();
   if (state.compact) renderRail();
 
   if (pendingRename && state.groups[pendingRename]) {
@@ -1380,7 +1639,10 @@ function refreshLibrary(): void {
   clearTimeout(libTimer);
   libTimer = setTimeout(async () => {
     await loadLibrary();
+    libView = null;
+    findCache.clear();
     renderSaved();
+    if (query.trim()) renderFinder();
   }, 150);
 }
 
@@ -1411,16 +1673,7 @@ async function main(): Promise<void> {
     (ev as unknown as { addListener(cb: () => void): void }).addListener(refreshLibrary);
   }
 
-  $<HTMLInputElement>("#search").addEventListener("input", (e) => {
-    query = (e.target as HTMLInputElement).value;
-    renderTabs();
-  });
-  $<HTMLInputElement>("#search").addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown" && rows.length) {
-      e.preventDefault();
-      focusRow(rows[0].key);
-    }
-  });
+  setupFinder();
   $("#new-group").addEventListener("click", async () => {
     const active = tabs.find((t) => t.windowId === windowId && t.active && !state.tabs[String(t.id)]?.groupId);
     await newGroup({ withTab: active });
@@ -1461,9 +1714,8 @@ async function main(): Promise<void> {
       $<HTMLInputElement>("#search").focus();
     }
     if (e.key === "Escape" && !menuOpen()) {
-      if (document.activeElement === $("#search") && query) {
-        $<HTMLInputElement>("#search").value = query = "";
-        renderTabs();
+      if (document.activeElement === $("#search") && (query || savedOnly)) {
+        clearFinder();
       } else {
         (document.activeElement as HTMLElement | null)?.blur();
         $("#side").classList.remove("is-peek");

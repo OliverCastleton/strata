@@ -22,12 +22,14 @@
       </div>
       <label class="st-search">
         <span data-icon="search" data-size="14"></span>
-        <input id="search" type="text" placeholder="Search tabs" aria-label="Search tabs" autocomplete="off">
+        <span class="st-path st-g-grey st-saved-chip" id="saved-chip" hidden>Saved</span>
+        <input id="search" type="text" placeholder="Search tabs and saved" aria-label="Search tabs and saved pages" autocomplete="off">
         <span class="st-kbd">Ctrl F</span>
       </label>
       <div class="st-save-slot" id="card" hidden></div>
       <div class="st-pins" id="pins"></div>
       <div class="st-tabs" id="tabs" role="tree" aria-label="Tabs"></div>
+      <div class="st-find" id="find" role="listbox" aria-label="Results" hidden></div>
       <div class="st-saved" id="saved"></div>
     </aside>
   </div>
