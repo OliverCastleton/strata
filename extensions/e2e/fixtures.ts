@@ -7,7 +7,9 @@ export const IDS = {
   sidebar: "dbfeglhhacjlleaobblehlgidplpjdfg",
   home: "hbmmfcklpgpdbfknjhgileofcmefanhp",
   soros: "hecgimlechlkknoemokhdjidaajaddia",
+  pip: "phmhflkkkkhmapogjjdecdkcpicbmklp",
   ubol: "ajoibhlkgbpidobfedbbdddbicmeialo",
+  webstore: "cfapkdmfmeodanleikbgmkkecmeedkkk",
 } as const;
 
 export const extensionsDir = resolve(process.env.STRATA_EXTENSIONS ?? join(import.meta.dirname, "../../out/strata-extensions"));

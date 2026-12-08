@@ -3,7 +3,8 @@
 # "strata" can be used in Hyprland window rules.
 #
 # Loads the bundled extensions in /opt/strata/extensions (Sidebar, Home,
-# Soros for Strata, uBlock Origin Lite). Extra flags, one per line, can go in
+# Soros for Strata, Picture-in-Picture, uBlock Origin Lite, Chromium Web Store), and
+# lets Chromium Web Store install .crx files. Extra flags, one per line, can go in
 # ~/.config/strata-flags.conf (lines starting with # are ignored).
 export CHROME_DESKTOP=strata.desktop
 
@@ -19,4 +20,6 @@ if [ -f "$conf" ]; then
   set -- $(grep -v '^[[:space:]]*#' "$conf") "$@"
 fi
 
-exec /opt/strata/chrome --ozone-platform-hint=auto --class=strata ${exts:+"--load-extension=$exts"} "$@"
+exec /opt/strata/chrome --ozone-platform-hint=auto --class=strata \
+  --extension-mime-request-handling=always-prompt-for-install \
+  ${exts:+"--load-extension=$exts"} "$@"

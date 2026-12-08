@@ -24,9 +24,13 @@ submodules and layers Strata's changes on top:
 Most Strata features (the tab sidebar, workspaces, the Soros extension) will live in
 web code and bundled extensions, so the C++ patch set stays small.
 
-Phase 0 changes only the name: the browser is called Strata and keeps its data in
-`~/.config/strata` (Linux) and `%LOCALAPPDATA%\Strata` (Windows), separate from any
-Chromium install.
+The C++ patches (`patches/series`):
+
+- **branding**: the browser is called Strata and keeps its data in `~/.config/strata`
+  (Linux) and `%LOCALAPPDATA%\Strata` (Windows), separate from any Chromium install.
+- **defaults**: Chromium's own vertical tabs are on, collapsed to icons and expanding on
+  hover (right-click the tab strip to switch back to horizontal tabs), and DuckDuckGo is the
+  default search engine. They only change defaults, so settings you change still stick.
 
 ## Automatic builds
 
@@ -51,8 +55,10 @@ extensions). The installer from the release alone gives the browser without the 
 
 ### Bundled extensions
 
-Strata ships with Strata Sidebar, Strata Home (new tab page), Soros for Strata and
-uBlock Origin Lite. `.github/workflows/extensions.yml` builds them (`scripts/bundle_extensions.sh`,
+Strata ships with Strata Sidebar, Strata Home (new tab page), Soros for Strata, Strata
+Picture-in-Picture (toolbar button, Alt+P), uBlock Origin Lite and Chromium Web Store (adds
+"Add to Chromium" to the Chrome Web Store; the launchers pass
+`--extension-mime-request-handling=always-prompt-for-install` so it can install). `.github/workflows/extensions.yml` builds them (`scripts/bundle_extensions.sh`,
 uBlock Origin Lite from its official releases) into `strata-extensions.zip` on the
 `extensions-latest` release, weekly and whenever an extension changes, so they update without a
 browser rebuild. The launcher (`strata` on Linux; the shortcuts and link handlers that
@@ -64,6 +70,8 @@ Their IDs are fixed by the `key` in each manifest, so settings survive updates:
 | Strata Sidebar | `dbfeglhhacjlleaobblehlgidplpjdfg` |
 | Strata Home | `hbmmfcklpgpdbfknjhgileofcmefanhp` |
 | Soros for Strata | `hecgimlechlkknoemokhdjidaajaddia` |
+| Strata Picture-in-Picture | `phmhflkkkkhmapogjjdecdkcpicbmklp` |
+| Chromium Web Store | `cfapkdmfmeodanleikbgmkkecmeedkkk` (Strata's own key, added by `bundle_extensions.sh`) |
 | uBlock Origin Lite | `ajoibhlkgbpidobfedbbdddbicmeialo` (Strata's own key, added by `bundle_extensions.sh`) |
 
 ## Building locally

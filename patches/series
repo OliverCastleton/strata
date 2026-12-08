@@ -4,3 +4,5 @@
 strata/branding/product-name.patch
 strata/branding/linux-user-data-dir.patch
 strata/branding/windows-install-modes.patch
+strata/defaults/vertical-tabs.patch
+strata/defaults/duckduckgo-search.patch

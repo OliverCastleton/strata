@@ -32,14 +32,15 @@ if (Test-Path $extDir) { Remove-Item $extDir -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $extDir
 $list = (Get-ChildItem $extDir -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'manifest.json') } |
   ForEach-Object { $_.FullName }) -join ','
-$flag = "--load-extension=`"$list`""
+# --extension-mime-request-handling lets the bundled Chromium Web Store install extensions.
+$flag = "--extension-mime-request-handling=always-prompt-for-install --load-extension=`"$list`""
 $ico = Join-Path $root 'strata.ico'
 Copy-Item (Join-Path $extDir 'icons\strata.ico') $ico -Force
 Write-Host "Bundled extensions: $((Get-Content (Join-Path $extDir 'VERSIONS.txt')) -join '; ')"
 
 # Chromium loads command-line extensions only when started with the flag, so add it
 # to the shortcuts and to the commands Windows uses to open links and files.
-$strip = '\s*--load-extension=("[^"]*"|\S+)'
+$strip = '\s*--(load-extension|extension-mime-request-handling)=("[^"]*"|\S+)'
 
 $shell = New-Object -ComObject WScript.Shell
 $places = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'),

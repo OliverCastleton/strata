@@ -1,7 +1,7 @@
 name: extensions
 
-# Bundle the extensions Strata ships with (Sidebar, Home, Soros for Strata,
-# uBlock Origin Lite) into strata-extensions.zip and publish it to the
+# Bundle the extensions Strata ships with (Sidebar, Home, Soros for Strata, PiP,
+# uBlock Origin Lite, Chromium Web Store) into strata-extensions.zip and publish it to the
 # "extensions-latest" release. The installers download it next to the browser,
 # so extension updates never need a browser rebuild. Runs weekly too, to pick
 # up new uBlock Origin Lite releases. Playwright smoke tests (extensions/e2e) must
@@ -40,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/bundle_extensions.sh
       - name: Check every extension has a manifest
-        run: for d in sidebar home soros ubol; do test -f "out/strata-extensions/$d/manifest.json"; done
+        run: for d in sidebar home soros pip ubol webstore; do test -f "out/strata-extensions/$d/manifest.json"; done
       - name: Install Playwright
         working-directory: extensions/e2e
         run: npm ci && npx playwright install --with-deps chromium

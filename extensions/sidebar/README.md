@@ -27,36 +27,8 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   a change and every 5 minutes; the newest edit of a bookmark wins and deletions sync too. The first sync on a
   browser merges, matching bookmarks that already exist in the same folder instead of adding copies.
 
-Limits as an extension: the side panel's width is set by dragging its edge and
-it can't auto-expand on hover; Chromium's own tab strip stays visible. Both go
-away when the sidebar moves into Strata itself.
-
-## Install
-
-1. Download `strata-sidebar.zip` from the
-   [sidebar-latest release](https://github.com/OliverCastleton/strata/releases/tag/sidebar-latest)
-   and unzip it somewhere permanent.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**
-   and pick the unzipped folder.
-3. Pin the extension and click it, or press **Alt+S**, to open the sidebar.
-
-To update, replace the folder's contents with a newer zip and click the reload
-icon on the extension's card.
-
-## Develop
-
-```sh
-npm ci
-npm run build     # bundles into dist/ (load dist/ unpacked)
-npm run watch     # rebuild on change
-npm test          # model unit tests
-npm run typecheck
-```
-
-`src/model.ts` holds all the logic as pure functions (tested in `test/`).
-`src/background.ts` owns every write to storage; the panel (`src/panel.ts`)
-sends it named operations (`src/ops.ts`), so the two never overwrite each other.
-
-The look comes from the Strata design kit in `design/` (tokens, `st-` components,
-bundled fonts), which `build.mjs` copies into `dist/kit/`. Skin and theme code
-shared with the other bundled extensions is in `extensions/shared/ui.ts`.
+Strata's tab bar is Chromium's own vertical tab strip (on by default in Strata, collapsed
+to icons and expanding on hover: `patches/strata/defaults/vertical-tabs.patch`). This
+sidebar sits next to it in the side panel for what Chromium can't do: groups inside
+groups, renamed tabs, saved groups, sync and Soros. Its width is set by dragging the
+panel's edge.
