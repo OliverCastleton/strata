@@ -12,7 +12,8 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
 - Save a group, close it, and reopen it later with its subgroups and tab names
 - Search tabs and groups (Ctrl+F)
 - Icons-only rail: hover it to peek at the full sidebar
-- Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header
+- Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header.
+  The choice is shared: picking a skin here, on the new tab page, on the YouTube page or in Soros options changes all of them
 - Drag tabs onto groups or other tabs, drag groups into groups, drop at the bottom to ungroup
 - Right-click a tab, group or saved group for every action
 - Groups and tab names survive a browser restart (tabs are re-matched by URL)

@@ -46,6 +46,14 @@ $places = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPat
   (Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'))
 foreach ($place in $places) {
   if (-not (Test-Path $place)) { continue }
+  # Releases before r2 named the shortcuts "Chromium". Once the installer has made the
+  # "Strata" one, drop the old one so there aren't two (a pinned taskbar one is kept).
+  $old = Join-Path $place 'Chromium.lnk'
+  if ((Test-Path $old) -and (Test-Path (Join-Path $place 'Strata.lnk')) -and ($place -notlike '*User Pinned*') -and
+      ($shell.CreateShortcut($old).TargetPath -ieq $exe)) {
+    Remove-Item $old -Force
+    Write-Host "Removed old shortcut $old"
+  }
   Get-ChildItem $place -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
     $lnk = $shell.CreateShortcut($_.FullName)
     if ($lnk.TargetPath -ieq $exe) {
