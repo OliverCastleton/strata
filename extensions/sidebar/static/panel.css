@@ -26,7 +26,15 @@ img.st-fav { background: none; object-fit: contain; }
 .st-rail .st-rail-item img.st-fav { width: 16px; height: 16px; }
 .st-rail-group { gap: var(--st-space-1); }
 
-/* drag and drop */
+/* drag and drop: one floating insertion line, indented to the target depth */
+.st-tabs { position: relative; }
+.st-drop-line.is-float { position: absolute; right: var(--st-space-4); margin: 0; z-index: 3; pointer-events: none; }
+
+/* a collapsed group keeps its active tab visible under the header */
+.st-group-peek { margin-left: var(--st-group-indent); padding: 0 var(--st-space-2) var(--st-space-2) 0; border-left: var(--st-group-rail) solid color-mix(in srgb, var(--g) 65%, transparent); }
+.st-group:not(.is-collapsed) > .st-group-peek { display: none; }
+
+/* old per-row mark, kept for the end-of-list target */
 .st-tab.is-drop-before::before {
   content: ""; position: absolute; left: var(--st-space-6); right: var(--st-space-4); top: -2px; height: 2px;
   background: var(--st-accent); border-radius: 2px;
@@ -61,9 +69,15 @@ img.st-fav { background: none; object-fit: contain; }
   background: var(--st-raised); color: var(--st-text); border: 1px solid var(--st-border-strong); box-shadow: var(--st-shadow-2);
   font-family: var(--st-font-ui); font-size: var(--st-fs-sm); transition: opacity var(--st-dur) var(--st-ease-out), transform var(--st-dur) var(--st-ease-out);
 }
-.st-flash.is-shown { opacity: 1; transform: translate(-50%, 0); }
-@media (prefers-reduced-motion: reduce) { .st-menu, .is-compact > .st-side.is-peek { animation: none; } }
+.st-flash.is-shown { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.st-flash-undo { font: inherit; color: var(--st-accent-text); font-weight: 600; background: none; border: 0; padding: 0 var(--st-space-1); cursor: pointer; border-radius: var(--st-radius-xs); }
+.st-menu-head .st-group-swatch { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .st-menu, .is-compact > .st-side.is-peek { animation: none; }
+  .st-group-wrap, .st-group.is-collapsed > .st-group-wrap, .st-group-arrow, .st-flash { transition: none !important; }
+}
 .st-menu-gap { flex: none; width: 15px; }
+.st-menu:focus { outline: none; }
 .st-search:focus-within { border-color: var(--st-focus); box-shadow: 0 0 0 1px var(--st-focus); }
 .st-search input:focus-visible { outline: none; }
 

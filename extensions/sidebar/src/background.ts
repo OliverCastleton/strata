@@ -1,9 +1,10 @@
 // Background service worker: opens the side panel from the toolbar button and
 // keeps the stored model in step with the browser's tabs.
 
-import { forgetTab, noteUrl, pruneClosed, reconcile, replaceTab, tabChangedWindow } from "./model";
+import { assignTab, createGroup, forgetTab, noteUrl, pruneClosed, reconcile, renameGroup, replaceTab, setGroupColor, tabChangedWindow } from "./model";
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
-import { allTabs, update } from "./store";
+import { allTabs, load, newId, update } from "./store";
+import { MIRROR_KEY, MIRROR_MAP_KEY, QUIET, adopt, groupEditedNatively, normalizeMirror, pathOf, plan, tabMovedNatively, type MirrorMap, type NTab } from "./mirror";
 import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
 import { isApplying, markBookmark, markGroup, syncIfOn, syncNow } from "./sync-worker";
 import type { SavedGroup } from "./model";
@@ -125,3 +126,148 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
   syncNow().then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
   return true;
 });
+
+// ---------------------------------------------------------------- native tab groups mirror Strata groups
+
+async function mirrorOn(): Promise<boolean> {
+  return normalizeMirror((await chrome.storage.local.get(MIRROR_KEY))[MIRROR_KEY]).on;
+}
+async function readMap(): Promise<MirrorMap> {
+  return ((await chrome.storage.session.get(MIRROR_MAP_KEY))[MIRROR_MAP_KEY] as MirrorMap | undefined) ?? {};
+}
+const writeMap = (map: MirrorMap) => chrome.storage.session.set({ [MIRROR_MAP_KEY]: map });
+const ntab = (t: chrome.tabs.Tab): NTab => ({ id: t.id!, windowId: t.windowId, pinned: t.pinned, groupId: t.groupId ?? -1 });
+
+let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
+let mirroring = false;
+/** Native groups we just created and haven't titled yet: their first events aren't edits by the person. */
+const settling = new Set<number>();
+let creating = 0;
+let mirrorAgain = false;
+function mirrorSoon(): void {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => void runMirror(), Math.max(250, quietUntil - Date.now() + 50));
+}
+
+async function runMirror(): Promise<void> {
+  if (mirroring) {
+    mirrorAgain = true;
+    return;
+  }
+  mirroring = true;
+  try {
+    if (!(await mirrorOn())) return;
+    const raw = (await chrome.tabs.query({})).filter((t) => t.id !== undefined && t.id !== chrome.tabs.TAB_ID_NONE);
+    const state = await load();
+    // After a restart tab ids change: match the stored tabs first, or every group would look empty.
+    const open = new Set(raw.map((t) => String(t.id)));
+    if (Object.keys(state.tabs).some((k) => !open.has(k))) {
+      await update((s) => reconcile(s, raw.map((t) => ({ id: t.id!, windowId: t.windowId, index: t.index, title: t.title ?? "", url: t.url || t.pendingUrl || "" }))));
+      mirrorAgain = true;
+      return;
+    }
+    const tabs = raw.map(ntab);
+    const groups = await chrome.tabGroups.query({});
+    const a = adopt(state, groups, tabs, await readMap());
+    let map = a.map;
+    if (a.imports.length) {
+      // Groups made in the native strip become Strata groups.
+      await update((s) => {
+        let next = s;
+        for (const imp of a.imports) {
+          const id = newId();
+          next = createGroup(next, { id, name: imp.name, color: imp.color, windowId: imp.windowId });
+          for (const tid of imp.tabIds) next = assignTab(next, { id: tid, url: raw.find((t) => t.id === tid)?.url ?? "", windowId: imp.windowId }, id);
+          map = { ...map, [id]: imp.nativeId };
+        }
+        return next;
+      });
+      await writeMap(map);
+      mirrorAgain = true;
+      return;
+    }
+    await writeMap(map);
+    const p = plan(state, groups, tabs, map);
+    if (p.ungroup.length) await chrome.tabs.ungroup(p.ungroup as [number, ...number[]]).catch(() => {});
+    for (const g of p.group) {
+      if (g.nativeId === undefined) creating++;
+      try {
+        const tabIds = g.tabIds as [number, ...number[]];
+        const nid: number = await chrome.tabs.group(
+          g.nativeId !== undefined ? { groupId: g.nativeId, tabIds } : { tabIds, createProperties: { windowId: g.windowId } },
+        );
+        if (g.nativeId === undefined) {
+          settling.add(nid);
+          map = { ...map, [g.strataId]: nid };
+          await writeMap(map);
+          await chrome.tabGroups.update(nid, { title: pathOf(state, g.strataId), color: state.groups[g.strataId].color });
+          setTimeout(() => settling.delete(nid), 500);
+        }
+      } catch {
+        // A tab closed or moved meanwhile: the next run sorts it out.
+      } finally {
+        if (g.nativeId === undefined) setTimeout(() => creating--, 500);
+      }
+    }
+    for (const u of p.update) await chrome.tabGroups.update(u.nativeId, { title: u.title, color: u.color }).catch(() => {});
+  } finally {
+    mirroring = false;
+    if (mirrorAgain) {
+      mirrorAgain = false;
+      mirrorSoon();
+    }
+  }
+}
+
+// While the panel moves tabs, native group changes are side effects, not the person regrouping.
+let quietUntil = 0;
+chrome.runtime.onMessage.addListener((msg: { type?: string; ms?: number }, _sender, sendResponse) => {
+  if (msg?.type !== QUIET) return false;
+  quietUntil = Date.now() + Math.min(msg.ms ?? 1500, 5000);
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => void runMirror(), quietUntil - Date.now() + 50);
+  sendResponse({ ok: true });
+  return false;
+});
+
+// The person moved a tab into or out of a group in the native strip: follow it.
+chrome.tabs.onUpdated.addListener((tabId, change, t) => {
+  if (change.pinned !== undefined) mirrorSoon();
+  if (change.groupId === undefined) return;
+  if (Date.now() < quietUntil) return;
+  void (async () => {
+    if (!(await mirrorOn())) return;
+    const [state, map] = await Promise.all([load(), readMap()]);
+    const to = tabMovedNatively(state, map, ntab(t));
+    if (to !== undefined) await update((s) => assignTab(s, { id: tabId, url: t.url ?? "", windowId: t.windowId }, to));
+    mirrorSoon();
+  })();
+});
+
+chrome.tabGroups.onUpdated.addListener((g) => {
+  if (settling.has(g.id)) return;
+  void (async () => {
+    if (!(await mirrorOn())) return;
+    const [state, map] = await Promise.all([load(), readMap()]);
+    // Checked again after the reads: a group we are creating fires events before it gets its title.
+    if (creating || settling.has(g.id)) return;
+    const edit = groupEditedNatively(state, map, g);
+    if (!edit) return;
+    await update((s) => {
+      let next = s;
+      if (edit.name) next = renameGroup(next, edit.id, edit.name);
+      if (edit.color) next = setGroupColor(next, edit.id, edit.color);
+      return next;
+    });
+  })();
+});
+chrome.tabGroups.onCreated.addListener(mirrorSoon);
+chrome.tabGroups.onRemoved.addListener(mirrorSoon);
+chrome.tabs.onCreated.addListener(mirrorSoon);
+chrome.tabs.onAttached.addListener(mirrorSoon);
+chrome.tabs.onReplaced.addListener(mirrorSoon);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && ("strata.sidebar.state" in changes || MIRROR_KEY in changes)) mirrorSoon();
+});
+chrome.runtime.onStartup.addListener(mirrorSoon);
+chrome.runtime.onInstalled.addListener(mirrorSoon);

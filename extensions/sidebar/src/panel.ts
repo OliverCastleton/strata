@@ -1,13 +1,14 @@
 // The side panel: Strata's vertical tab sidebar for the window it's open in.
-// Markup and classes follow the Strata design kit (design/, st- prefix).
+// Markup and classes follow the Strata design kit (design/, st- prefix); behaviour follows
+// design/spec/01-sidebar.md and 02-context-menus.md.
 
 import {
-  COLORS,
   buildTree,
   countSavedTabs,
   filterTree,
   restoreSteps,
   type Color,
+  type Group,
   type GroupId,
   type Node,
   type SavedGroup,
@@ -17,25 +18,22 @@ import {
 import { MUTATE, type MutateMessage, type Op } from "./ops";
 import { allTabs, load, newId, onChange } from "./store";
 import { SLEEP_CHOICES, SLEEP_KEY, canSleep, hostOf, normalizeSleep, sleepLabel, toggleNever, type SleepPrefs } from "./sleep";
+import { MIRROR_KEY, QUIET, normalizeMirror } from "./mirror";
+import { closeMenu, menuOpen, openMenu, type MenuEntry, type OpenOpts } from "./menu";
+import {
+  blockMovePlan, canNest, containerAt, depthRange, dropZone, findNode, groupKey, reorder, siblingsOf, subgroupsOf, tabKey,
+  tabsBelow, tabsIn, treeKey, visibleRows, activeUnder, type Anchor, type Row, type TreeKey,
+} from "./tree";
+import {
+  SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
+} from "../../shared/ui";
 
 let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
+let mirrorOn = true;
 const saveSleep = (p: SleepPrefs) => chrome.storage.local.set({ [SLEEP_KEY]: p });
 function sleepTabs(list: TabInfo[]): void {
   for (const t of list) if (canSleep(t, sleepPrefs)) void chrome.tabs.discard(t.id).catch(() => {});
 }
-import {
-  SKINS,
-  SKIN_LABELS,
-  THEMES,
-  THEME_LABELS,
-  applyKit,
-  h,
-  icon,
-  layersMark,
-  loadPrefs,
-  savePrefs,
-  type IconName,
-} from "../../shared/ui";
 
 /** Send changes to the background worker, which owns all writes. */
 async function mutate(...ops: Op[]): Promise<void> {
@@ -45,13 +43,20 @@ async function mutate(...ops: Op[]): Promise<void> {
 }
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let windowId = -1;
 let state: State;
 let tabs: TabInfo[] = [];
+let tree: Node[] = [];
+let rows: Row[] = [];
 let query = "";
 let editing = false;
 let savedOpen = true;
+/** The tree's single tab stop. */
+let focusKey: string | undefined;
+let lastActive: number | undefined;
+let lastSig = "";
 
 // ---------------------------------------------------------------- helpers
 
@@ -74,15 +79,24 @@ function tabById(id: number): TabInfo | undefined {
   return tabs.find((t) => t.id === id);
 }
 
-function windowGroups() {
-  return Object.values(state.groups)
-    .filter((g) => g.windowId === windowId)
-    .sort((a, b) => a.order - b.order);
+/** Groups of this window in tree order, with their depth. */
+function groupsInTreeOrder(): { g: Group; depth: number }[] {
+  const out: { g: Group; depth: number }[] = [];
+  const walk = (list: Node[], depth: number) => {
+    for (const n of list) if (n.kind === "group") {
+      out.push({ g: n.group, depth });
+      walk(n.children, depth + 1);
+    }
+  };
+  walk(tree, 0);
+  // Empty groups are in the tree too (buildTree keeps them); anything missing goes last.
+  for (const g of Object.values(state.groups)) if (g.windowId === windowId && !out.some((x) => x.g.id === g.id)) out.push({ g, depth: 0 });
+  return out;
 }
 
 function groupPath(id: GroupId): string {
   const parts: string[] = [];
-  let g: (typeof state.groups)[string] | undefined = state.groups[id];
+  let g: Group | undefined = state.groups[id];
   while (g) {
     parts.unshift(g.name);
     g = g.parentId ? state.groups[g.parentId] : undefined;
@@ -90,23 +104,104 @@ function groupPath(id: GroupId): string {
   return parts.join(" / ");
 }
 
+function isUnder(id: GroupId, ancestor: GroupId): boolean {
+  let g = state.groups[id];
+  while (g?.parentId) {
+    if (g.parentId === ancestor) return true;
+    g = state.groups[g.parentId];
+  }
+  return false;
+}
+
 /** Tabs in a group and all its subgroups. */
 function tabsUnder(id: GroupId): TabInfo[] {
-  const ids = new Set([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const g of Object.values(state.groups)) {
-      if (g.parentId && ids.has(g.parentId) && !ids.has(g.id)) {
-        ids.add(g.id);
-        grew = true;
-      }
-    }
-  }
   return tabs.filter((t) => {
     const gid = state.tabs[String(t.id)]?.groupId;
-    return gid !== undefined && ids.has(gid);
+    return gid !== undefined && (gid === id || isUnder(gid, id));
   });
+}
+
+function windowOrder(): number[] {
+  return tabs.filter((t) => t.windowId === windowId).sort((a, b) => a.index - b.index).map((t) => t.id);
+}
+
+/** The row element for a key that is actually shown (an active tab can be in two places: inside its
+ * collapsed group, hidden, and in the peek row under the header). */
+function rowEl(key: string): HTMLElement | null {
+  const all = Array.from(document.querySelectorAll<HTMLElement>(`#tabs [data-key="${CSS.escape(key)}"]`));
+  const hidden = (e: HTMLElement) =>
+    !!e.closest(".st-group.is-collapsed > .st-group-wrap") || !!e.closest(".st-group:not(.is-collapsed) > .st-group-peek");
+  return all.find((e) => !hidden(e)) ?? all[0] ?? null;
+}
+
+// ---------------------------------------------------------------- moving things (tabs and whole groups)
+
+/** Tabs that move with an item: the tab, or every tab under a group. */
+function movingTabs(key: string): number[] {
+  const n = findNode(tree, key);
+  return n ? tabsIn(n) : [];
+}
+
+/**
+ * Put an item (tab or group) into `container` at `anchor`, keeping the real tab order in step with the
+ * tree. A group moves all its tabs with it. With no anchor (undefined) tabs stay where they are.
+ */
+async function moveItem(key: string, container: GroupId | null, anchor: Anchor | undefined): Promise<void> {
+  const moving = movingTabs(key);
+  if (key.startsWith("g:")) {
+    const id = key.slice(2);
+    if (!canNest(state, id, container) || container === id) return;
+  }
+  if (moving.length && anchor !== undefined) {
+    const before = windowOrder();
+    const want = reorder(before, moving, anchor);
+    const steps = blockMovePlan(before, moving, want);
+    // Moving tabs can take them in or out of native groups for a moment: tell the worker not to
+    // read that as the person regrouping them. It puts the native groups right afterwards.
+    if (steps.length) await chrome.runtime.sendMessage({ type: QUIET, ms: 1500 }).catch(() => {});
+    for (const step of steps) await chrome.tabs.move(step.id, { index: step.index }).catch(() => {});
+  }
+  if (key.startsWith("g:")) {
+    const id = key.slice(2);
+    if ((state.groups[id]?.parentId ?? null) !== container) await mutate(["moveGroup", id, container]);
+  } else {
+    const t = tabById(Number(key.slice(2)));
+    if (t && (state.tabs[String(t.id)]?.groupId ?? null) !== container) await mutate(["assignTab", t, container]);
+  }
+}
+
+const firstTab = (n: Node | undefined) => (n ? tabsIn(n)[0] : undefined);
+const lastTabOf = (n: Node | undefined, skip: number[] = []) => (n ? tabsIn(n).filter((x) => !skip.includes(x)).pop() : undefined);
+const after = (id: number | undefined): Anchor => (id === undefined ? null : { after: id });
+
+/** `]`: into the group just above, at its end. */
+async function indent(key: string): Promise<void> {
+  const sib = siblingsOf(tree, key);
+  const prev = sib && sib.list[sib.index - 1];
+  if (!prev || prev.kind !== "group") return;
+  const last = lastTabOf(prev);
+  await moveItem(key, prev.group.id, last === undefined ? undefined : { after: last });
+  if (prev.group.collapsed) await mutate(["toggleCollapsed", prev.group.id]);
+}
+
+/** `[`: out of its group, just after it. */
+async function outdent(key: string): Promise<void> {
+  const sib = siblingsOf(tree, key);
+  if (!sib || sib.parent === null) return;
+  const parent = state.groups[sib.parent];
+  const parentNode = findNode(tree, groupKey(sib.parent));
+  const last = lastTabOf(parentNode, movingTabs(key));
+  await moveItem(key, parent?.parentId ?? null, last === undefined ? undefined : { after: last });
+}
+
+/** Ctrl Shift PgUp / PgDn: swap with the sibling above or below. */
+async function shift(key: string, dir: -1 | 1): Promise<void> {
+  const sib = siblingsOf(tree, key);
+  const other = sib && sib.list[sib.index + dir];
+  if (!sib || !other) return;
+  const anchor: Anchor = dir < 0 ? (firstTab(other) !== undefined ? { before: firstTab(other)! } : null) : after(lastTabOf(other));
+  if (!anchor) return;
+  await moveItem(key, sib.parent, anchor);
 }
 
 // ---------------------------------------------------------------- inline editing
@@ -133,107 +228,146 @@ function editInline(button: HTMLElement, titleSel: string, initial: string, onDo
     finished = true;
     editing = false;
     onDone(value);
-    void render();
+    lastSig = "";
+    void render(true);
   };
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") finish(input.value);
-    if (e.key === "Escape") finish(null);
     e.stopPropagation();
+    // preventDefault stops the key from also pressing the row button that gets focus back.
+    if (e.key === "Enter") {
+      e.preventDefault();
+      finish(input.value);
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      finish(null);
+    }
   });
   input.addEventListener("blur", () => finish(input.value));
 }
 
-// ---------------------------------------------------------------- menus
-
-type MenuEntry =
-  | { label: string; icon?: IconName; action?: () => void; submenu?: () => MenuEntry[]; danger?: boolean; checked?: boolean; kbd?: string }
-  | { sep: true }
-  | { head: string }
-  | { swatches: Color; pick: (c: Color) => void };
-
-function closeMenu(level = 0): void {
-  document.querySelectorAll<HTMLElement>(".st-menu").forEach((m) => {
-    if (Number(m.dataset.level) >= level) m.remove();
+function startTabRename(tabId: number): void {
+  const btn = document.querySelector<HTMLElement>(`#side [data-tab="${tabId}"] > .st-tab-main`);
+  const tab = tabById(tabId);
+  if (!btn || !tab) return;
+  focusKey = tabKey(tabId);
+  const current = btn.querySelector(".st-tab-title")?.textContent ?? "";
+  editInline(btn, ".st-tab-title", current, (v) => {
+    if (v !== null) void mutate(["renameTab", tab, v.trim() === "" || v === tab.title ? null : v]);
   });
 }
 
-function menuOpen(): boolean {
-  return !!document.querySelector(".st-menu");
+function startGroupRename(id: GroupId): void {
+  const btn = document.querySelector<HTMLElement>(`#side [data-group="${id}"] > .st-group-head`);
+  if (!btn) return;
+  focusKey = groupKey(id);
+  editInline(btn, ".st-group-name", state.groups[id]?.name ?? "", (v) => {
+    if (v !== null && v.trim()) void mutate(["renameGroup", id, v.trim()]);
+  });
 }
 
-function openMenu(x: number, y: number, entries: MenuEntry[], level = 0, anchor?: DOMRect): void {
-  closeMenu(level);
-  const menu = h("div", { className: "st-menu", attrs: { role: "menu" }, dataset: { level: String(level) } });
-  for (const it of entries) {
-    if ("sep" in it) {
-      menu.append(h("div", { className: "st-menu-sep", attrs: { role: "separator" } }));
-    } else if ("head" in it) {
-      menu.append(h("div", { className: "st-menu-head st-ellipsis", textContent: it.head }));
-    } else if ("swatches" in it) {
-      const row = h("div", { className: "st-swatches" });
-      for (const c of COLORS) {
-        const b = h(
-          "button",
-          { type: "button", className: `st-swatch st-g-${c}`, title: c, attrs: { "aria-label": c, "aria-pressed": String(c === it.swatches) } },
-          h("i"),
-        );
-        b.addEventListener("click", () => {
-          closeMenu();
-          it.pick(c);
-        });
-        row.append(b);
-      }
-      menu.append(row);
-    } else {
-      const row = h(
-        "button",
-        { type: "button", className: "st-menu-item" + (it.danger ? " is-danger" : ""), attrs: { role: "menuitem" } },
-        it.icon ? icon(it.icon, 15) : h("span", { className: "st-menu-gap" }),
-        h("span", { className: "st-grow st-ellipsis", textContent: it.label }),
-        it.kbd ? h("span", { className: "st-kbd", textContent: it.kbd }) : null,
-        it.checked ? h("span", { className: "st-check" }, icon("check", 14)) : null,
-        it.submenu ? h("span", { className: "st-sub" }, icon("right", 13)) : null,
-      );
-      if (it.submenu) {
-        const sub = it.submenu;
-        const open = () => {
-          const r = row.getBoundingClientRect();
-          openMenu(r.right - 4, r.top - 4, sub(), level + 1, r);
-        };
-        row.addEventListener("click", (e) => {
-          e.stopPropagation();
-          open();
-        });
-        let t: number | undefined;
-        row.addEventListener("mouseenter", () => {
-          t = setTimeout(open, 120) as unknown as number;
-        });
-        row.addEventListener("mouseleave", () => clearTimeout(t));
-      } else {
-        row.addEventListener("mouseenter", () => closeMenu(level + 1));
-        row.addEventListener("click", () => {
-          closeMenu();
-          it.action?.();
-        });
-      }
-      menu.append(row);
-    }
+// ---------------------------------------------------------------- notes (with Undo)
+
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+/** A short note at the bottom, optionally with an Undo button (8 s). Announced politely. */
+function flash(text: string, undo?: () => void): void {
+  const f = $("#flash");
+  f.replaceChildren(h("span", { textContent: text }));
+  if (undo) {
+    const b = h("button", { type: "button", className: "st-flash-undo", textContent: "Undo" });
+    b.addEventListener("click", () => {
+      f.classList.remove("is-shown");
+      undo();
+    });
+    f.append(" · ", b);
   }
-  menu.addEventListener("click", (e) => e.stopPropagation());
-  menu.addEventListener("contextmenu", (e) => e.preventDefault());
-  document.body.append(menu);
-  const r = menu.getBoundingClientRect();
-  let left = x;
-  if (left + r.width > innerWidth - 4) left = anchor ? anchor.left - r.width + 4 : innerWidth - r.width - 4;
-  menu.style.left = Math.max(4, left) + "px";
-  menu.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
+  f.classList.add("is-shown");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    if (!f.contains(document.activeElement)) f.classList.remove("is-shown");
+    else f.addEventListener("focusout", () => f.classList.remove("is-shown"), { once: true });
+  }, undo ? 8000 : 1600);
 }
 
-document.addEventListener("click", () => closeMenu());
-window.addEventListener("blur", () => closeMenu());
+interface ClosedTab {
+  url: string;
+  index: number;
+  groupId?: GroupId;
+  customTitle?: string;
+}
 
-function groupChoices(onPick: (id: GroupId) => void): MenuEntry[] {
-  const items: MenuEntry[] = windowGroups().map((g): MenuEntry => ({ label: groupPath(g.id), icon: "folder", action: () => onPick(g.id) }));
+/**
+ * Close tabs, and offer Undo that brings them back with their groups and names. `groups` are groups that
+ * are deleted along with them (closing a whole group) and get recreated on Undo.
+ */
+async function closeWithUndo(ids: number[], groups: Group[] = []): Promise<void> {
+  if (!ids.length && !groups.length) return;
+  const snap: ClosedTab[] = ids.map((id) => tabById(id)).filter((t): t is TabInfo => !!t).map((t) => ({
+    url: t.url, index: t.index, groupId: state.tabs[String(t.id)]?.groupId, customTitle: state.tabs[String(t.id)]?.customTitle,
+  }));
+  if (ids.length) await chrome.tabs.remove(ids).catch(() => {});
+  if (groups.length) await mutate(...groups.map((g): Op => ["deleteGroup", g.id]));
+  const n = snap.length;
+  flash(n ? `Closed ${n} tab${n === 1 ? "" : "s"}` : "Closed group", () => void undoClose(snap, groups));
+}
+
+async function undoClose(snap: ClosedTab[], groups: Group[]): Promise<void> {
+  // Groups first, parents before children, with their old ids so tabs can go back in.
+  const ops: Op[] = [];
+  const pending = [...groups];
+  const made = new Set(Object.keys(state.groups));
+  while (pending.length) {
+    const i = pending.findIndex((g) => !g.parentId || made.has(g.parentId));
+    const g = pending.splice(i < 0 ? 0 : i, 1)[0];
+    ops.push(["createGroup", { id: g.id, name: g.name, color: g.color, windowId, parentId: g.parentId && made.has(g.parentId) ? g.parentId : null }]);
+    made.add(g.id);
+    if (g.collapsed) ops.push(["toggleCollapsed", g.id]);
+  }
+  if (ops.length) await mutate(...ops);
+  // Restore from the browser's recently closed list (keeps each tab's history), else reopen the address.
+  const recent = await chrome.sessions.getRecentlyClosed({ maxResults: 25 }).catch(() => [] as chrome.sessions.Session[]);
+  const used = new Set<string>();
+  const back: { tab: chrome.tabs.Tab; s: ClosedTab }[] = [];
+  for (const s of [...snap].sort((a, b) => a.index - b.index)) {
+    const hit = recent.find((r) => r.tab?.sessionId && !used.has(r.tab.sessionId) && r.tab.url === s.url);
+    let tab: chrome.tabs.Tab | undefined;
+    if (hit?.tab?.sessionId) {
+      used.add(hit.tab.sessionId);
+      tab = (await chrome.sessions.restore(hit.tab.sessionId).catch(() => undefined))?.tab;
+    }
+    tab ??= await chrome.tabs.create({ windowId, url: s.url, index: s.index, active: false }).catch(() => undefined);
+    if (tab?.id !== undefined) back.push({ tab, s });
+  }
+  // Restored tabs don't always land where they were: put them back, left to right.
+  for (const { tab, s } of [...back].sort((a, b) => a.s.index - b.s.index)) {
+    await chrome.tabs.move(tab.id!, { index: s.index }).catch(() => {});
+  }
+  const tabOps: Op[] = [];
+  for (const { tab, s } of back) {
+    const info = { id: tab.id!, url: tab.url || tab.pendingUrl || s.url, windowId: tab.windowId };
+    if (s.groupId && made.has(s.groupId)) tabOps.push(["assignTab", info, s.groupId]);
+    if (s.customTitle) tabOps.push(["renameTab", info, s.customTitle]);
+  }
+  await mutate(...tabOps);
+}
+
+// ---------------------------------------------------------------- menus
+
+function menuAt(e: MouseEvent | null, row: HTMLElement | null, entries: MenuEntry[], back?: () => void): void {
+  const opts: OpenOpts = { keyboard: !e, onReturn: back };
+  if (e) openMenu(e.clientX, e.clientY, entries, opts);
+  else {
+    const r = (row ?? document.body).getBoundingClientRect();
+    openMenu(r.left + 16, r.bottom, entries, opts);
+  }
+}
+
+const refocusTree = () => focusRow(focusKey);
+
+function groupChoices(onPick: (id: GroupId | "__new__") => void, exclude?: GroupId | null): MenuEntry[] {
+  const items: MenuEntry[] = groupsInTreeOrder()
+    .filter(({ g }) => g.id !== exclude)
+    .map(({ g, depth }): MenuEntry => ({ label: g.name, icon: "folder", indent: depth, action: () => onPick(g.id) }));
   if (items.length) items.push({ sep: true });
   items.push({ label: "New group", icon: "plus", action: () => onPick("__new__") });
   return items;
@@ -241,7 +375,9 @@ function groupChoices(onPick: (id: GroupId) => void): MenuEntry[] {
 
 async function newGroup(opts: { parentId?: GroupId | null; withTab?: TabInfo; name?: string } = {}): Promise<GroupId> {
   const id = newId();
-  const ops: Op[] = [["createGroup", { id, name: opts.name ?? "New group", windowId, parentId: opts.parentId ?? null }]];
+  const used = new Set(Object.values(state.groups).filter((g) => g.windowId === windowId).map((g) => g.color));
+  const color = (["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "grey"] as Color[]).find((c) => !used.has(c));
+  const ops: Op[] = [["createGroup", { id, name: opts.name ?? "New group", windowId, parentId: opts.parentId ?? null, ...(color ? { color } : {}) }]];
   if (opts.withTab) ops.push(["assignTab", opts.withTab, id]);
   await mutate(...ops);
   pendingRename = id;
@@ -250,60 +386,107 @@ async function newGroup(opts: { parentId?: GroupId | null; withTab?: TabInfo; na
 
 let pendingRename: GroupId | null = null;
 
+async function newTabBelow(tab: TabInfo): Promise<void> {
+  const t = await chrome.tabs.create({ windowId, index: tab.index + 1, active: true });
+  const gid = state.tabs[String(tab.id)]?.groupId;
+  if (t.id !== undefined && gid) await mutate(["assignTab", { id: t.id, url: t.pendingUrl ?? "", windowId }, gid]);
+}
+
+async function duplicate(tab: TabInfo): Promise<void> {
+  const t = await chrome.tabs.duplicate(tab.id);
+  const gid = state.tabs[String(tab.id)]?.groupId;
+  if (t?.id !== undefined && gid) await mutate(["assignTab", { id: t.id, url: t.url ?? tab.url, windowId }, gid]);
+}
+
+async function copyAddress(tab: TabInfo): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(tab.url);
+    flash("Copied");
+  } catch {
+    flash("Couldn't copy");
+  }
+}
+
+function sleepItems(tab: TabInfo): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  if (canSleep(tab, sleepPrefs)) out.push({ label: "Sleep now", icon: "moon", action: () => sleepTabs([tab]) });
+  const host = hostOf(tab.url);
+  if (host) out.push({ label: `Never sleep ${host}`, icon: "moon", checked: sleepPrefs.never.includes(host), action: () => void saveSleep(toggleNever(sleepPrefs, host)) });
+  return out;
+}
+
 function tabMenu(tab: TabInfo): MenuEntry[] {
+  if (tab.pinned) return pinnedMenu(tab);
   const meta = state.tabs[String(tab.id)];
   const items: MenuEntry[] = [
-    { label: "Rename tab", icon: "pencil", kbd: "F2", action: () => startTabRename(tab.id) },
+    { label: "New tab below", icon: "plus", action: () => void newTabBelow(tab) },
+    { label: "Rename", icon: "pencil", kbd: "F2", action: () => startTabRename(tab.id) },
+  ];
+  if (meta?.customTitle) items.push({ label: "Reset title", icon: "reset", action: () => void mutate(["renameTab", tab, null]) });
+  items.push(
+    { label: "Duplicate", icon: "copy", action: () => void duplicate(tab) },
+    { label: "Pin tab", icon: "pin", action: () => void chrome.tabs.update(tab.id, { pinned: true }) },
+    { label: tab.muted ? "Unmute tab" : "Mute tab", icon: tab.muted ? "sound" : "mute", action: () => void chrome.tabs.update(tab.id, { muted: !tab.muted }) },
+    { sep: true },
     {
-      label: "Move to group",
+      label: meta?.groupId ? "Move to group" : "Add to group",
       icon: "folder",
       submenu: () =>
         groupChoices((gid) => {
           if (gid === "__new__") void newGroup({ withTab: tab });
-          else void mutate(["assignTab", tab, gid]);
-        }),
+          else void moveItem(tabKey(tab.id), gid, after(lastTabOf(findNode(tree, groupKey(gid)), [tab.id])));
+        }, meta?.groupId),
     },
-  ];
+  );
   if (meta?.groupId) items.push({ label: "Remove from group", icon: "ungroup", action: () => void mutate(["assignTab", tab, null]) });
-  if (meta?.customTitle) items.push({ label: "Reset title", icon: "reset", action: () => void mutate(["renameTab", tab, null]) });
-  items.push(
-    { sep: true },
-    { label: "Duplicate", icon: "copy", action: () => void chrome.tabs.duplicate(tab.id) },
-    { label: tab.pinned ? "Unpin" : "Pin", icon: "pin", action: () => void chrome.tabs.update(tab.id, { pinned: !tab.pinned }) },
-    { label: tab.muted ? "Unmute" : "Mute", icon: tab.muted ? "sound" : "mute", action: () => void chrome.tabs.update(tab.id, { muted: !tab.muted }) },
-  );
-  if (canSleep(tab, sleepPrefs)) items.push({ label: "Sleep now", icon: "moon", action: () => sleepTabs([tab]) });
-  const host = hostOf(tab.url);
-  if (host) items.push({ label: `Never sleep ${host}`, icon: "moon", checked: sleepPrefs.never.includes(host), action: () => void saveSleep(toggleNever(sleepPrefs, host)) });
-  items.push(
-    { sep: true },
-    { label: "Close tab", icon: "close", danger: true, action: () => void chrome.tabs.remove(tab.id) },
-  );
+  items.push({ label: "Copy address", icon: "copy", action: () => void copyAddress(tab) });
+  const sleep = sleepItems(tab);
+  if (sleep.length) items.push({ sep: true }, ...sleep);
+  items.push({ sep: true }, { label: "Close tab", icon: "close", kbd: "Ctrl W", danger: true, action: () => void chrome.tabs.remove(tab.id) });
+  const below = tabsBelow(tree, tab.id);
+  if (below.length) items.push({ label: "Close tabs below", icon: "close", danger: true, action: () => void closeWithUndo(below) });
   return items;
+}
+
+function pinnedMenu(tab: TabInfo): MenuEntry[] {
+  const sleep = sleepItems(tab);
+  return [
+    { label: "Duplicate", icon: "copy", action: () => void chrome.tabs.duplicate(tab.id) },
+    { label: "Unpin tab", icon: "pin", action: () => void chrome.tabs.update(tab.id, { pinned: false }) },
+    { label: tab.muted ? "Unmute tab" : "Mute tab", icon: tab.muted ? "sound" : "mute", action: () => void chrome.tabs.update(tab.id, { muted: !tab.muted }) },
+    { label: "Copy address", icon: "copy", action: () => void copyAddress(tab) },
+    ...(sleep.length ? [{ sep: true } as MenuEntry, ...sleep] : []),
+    { sep: true },
+    { label: "Close tab", icon: "close", kbd: "Ctrl W", danger: true, action: () => void chrome.tabs.remove(tab.id) },
+  ];
 }
 
 function groupMenu(id: GroupId): MenuEntry[] {
   const g = state.groups[id];
-  return [
-    { head: g.name },
+  const under = tabsUnder(id);
+  const subs = subgroupsOf(state, id);
+  const items: MenuEntry[] = [
+    { head: g.name, sub: `${under.length} tab${under.length === 1 ? "" : "s"}`, color: g.color },
     { swatches: g.color, pick: (c) => void mutate(["setGroupColor", id, c]) },
-    { label: "Rename group", icon: "pencil", action: () => startGroupRename(id) },
+    { label: "Rename group", icon: "pencil", kbd: "F2", action: () => startGroupRename(id) },
     { label: "New tab in group", icon: "plus", action: () => void newTabIn(id) },
     { label: "New subgroup", icon: "folder", action: () => void newGroup({ parentId: id }) },
-    {
-      label: "Move into",
-      icon: "right",
-      submenu: () => {
-        const items: MenuEntry[] = [];
-        if (g.parentId) items.push({ label: "Top level", icon: "ungroup", action: () => void mutate(["moveGroup", id, null]) });
-        for (const x of windowGroups()) {
-          if (x.id === id || x.id === g.parentId || isUnder(x.id, id)) continue;
-          items.push({ label: groupPath(x.id), icon: "folder", action: () => void mutate(["moveGroup", id, x.id]) });
-        }
-        if (!items.length) items.push({ head: "No other groups" });
-        return items;
-      },
-    },
+  ];
+  if (subs.length) {
+    items.push({
+      label: "Collapse all inside",
+      icon: "chevron",
+      action: () => void mutate(...subs.filter((s) => !state.groups[s].collapsed).map((s): Op => ["toggleCollapsed", s])),
+    });
+  }
+  const targets: MenuEntry[] = [];
+  if (g.parentId) targets.push({ label: "Top level", icon: "ungroup", action: () => void moveItem(groupKey(id), null, null) });
+  for (const { g: x, depth } of groupsInTreeOrder()) {
+    if (x.id === id || x.id === g.parentId || isUnder(x.id, id)) continue;
+    targets.push({ label: x.name, icon: "folder", indent: depth, action: () => void moveItem(groupKey(id), x.id, after(lastTabOf(findNode(tree, groupKey(x.id)), movingTabs(groupKey(id))))) });
+  }
+  if (targets.length) items.push({ label: "Move into", icon: "right", submenu: () => targets });
+  items.push(
     { sep: true },
     { label: "Save group", icon: "save", action: () => void saveGroupNow(id) },
     {
@@ -311,13 +494,24 @@ function groupMenu(id: GroupId): MenuEntry[] {
       icon: "save",
       action: async () => {
         await saveGroupNow(id);
-        await closeGroup(id);
+        await closeGroup(id, false);
       },
     },
-    { label: "Sleep group", icon: "moon", action: () => sleepTabs(tabsUnder(id)) },
+  );
+  if (under.some((t) => canSleep(t, sleepPrefs))) items.push({ label: "Sleep group", icon: "moon", action: () => sleepTabs(under) });
+  items.push(
     { label: "Ungroup (keep tabs)", icon: "ungroup", action: () => void mutate(["deleteGroup", id]) },
     { sep: true },
     { label: "Close group and its tabs", icon: "trash", danger: true, action: () => void closeGroup(id) },
+  );
+  return items;
+}
+
+function emptySpaceMenu(): MenuEntry[] {
+  return [
+    { label: "New tab", icon: "plus", kbd: "Ctrl T", action: () => void chrome.tabs.create({ windowId }) },
+    { label: "New group", icon: "folder", action: () => void newGroup() },
+    { label: "Reopen closed tab", icon: "reopen", kbd: "Ctrl Shift T", action: () => void chrome.sessions.restore().catch(() => flash("Nothing to reopen")) },
   ];
 }
 
@@ -350,24 +544,30 @@ async function skinMenu(x: number, y: number): Promise<void> {
         ...(sleepPrefs.never.length ? [{ sep: true } as MenuEntry, { head: "Never sleep" } as MenuEntry, ...sleepPrefs.never.map((h): MenuEntry => ({ label: h, checked: true, action: () => void saveSleep(toggleNever(sleepPrefs, h)) }))] : []),
       ],
     },
+    {
+      label: "Show groups in the tab strip",
+      icon: "folder",
+      checked: mirrorOn,
+      action: () => void chrome.storage.local.set({ [MIRROR_KEY]: { on: !mirrorOn } }),
+    },
     { label: "Sync bookmarks and groups…", icon: "reset", action: () => void chrome.runtime.openOptionsPage() },
-  ]);
+  ], { onReturn: () => $("#skin").focus() });
 }
 
-async function closeGroup(id: GroupId): Promise<void> {
+/** Close a group with its tabs. Above 20 tabs, ask first. */
+async function closeGroup(id: GroupId, ask = true): Promise<void> {
   const ids = tabsUnder(id).map((t) => t.id);
-  const doomed = [id, ...Object.values(state.groups).filter((g) => isUnder(g.id, id)).map((g) => g.id)];
-  if (ids.length) await chrome.tabs.remove(ids);
-  await mutate(...doomed.map((gid): Op => ["deleteGroup", gid]));
-}
-
-function isUnder(id: GroupId, ancestor: GroupId): boolean {
-  let g = state.groups[id];
-  while (g?.parentId) {
-    if (g.parentId === ancestor) return true;
-    g = state.groups[g.parentId];
+  const doomed = [id, ...Object.values(state.groups).filter((g) => isUnder(g.id, id)).map((g) => g.id)].map((gid) => state.groups[gid]).filter(Boolean);
+  if (ask && ids.length > 20) {
+    const row = rowEl(groupKey(id));
+    menuAt(null, row, [
+      { head: `Close ${ids.length} tabs?` },
+      { label: "Close group and its tabs", icon: "trash", danger: true, action: () => void closeWithUndo(ids, doomed) },
+      { label: "Cancel", icon: "close", action: () => undefined },
+    ], refocusTree);
+    return;
   }
-  return false;
+  await closeWithUndo(ids, doomed);
 }
 
 async function newTabIn(id: GroupId): Promise<void> {
@@ -400,13 +600,7 @@ async function restoreSaved(saved: SavedGroup): Promise<void> {
     const parentKey = step.path.slice(0, -1).join(".");
     ops.push([
       "createGroup",
-      {
-        id: groupIds.get(k)!,
-        name: step.node.name,
-        color: step.node.color,
-        windowId,
-        parentId: step.path.length ? groupIds.get(parentKey)! : null,
-      },
+      { id: groupIds.get(k)!, name: step.node.name, color: step.node.color, windowId, parentId: step.path.length ? groupIds.get(parentKey)! : null },
     ]);
   }
   for (const c of created) {
@@ -420,111 +614,154 @@ async function restoreSaved(saved: SavedGroup): Promise<void> {
   if (first !== undefined) await chrome.tabs.update(first, { active: true });
 }
 
-function startTabRename(tabId: number): void {
-  const btn = document.querySelector<HTMLElement>(`#side [data-tab="${tabId}"] > .st-tab-main`);
-  const tab = tabById(tabId);
-  if (!btn || !tab) return;
-  const current = btn.querySelector(".st-tab-title")?.textContent ?? "";
-  editInline(btn, ".st-tab-title", current, (v) => {
-    if (v !== null) void mutate(["renameTab", tab, v.trim() === "" || v === tab.title ? null : v]);
-  });
-}
-
-function startGroupRename(id: GroupId): void {
-  const btn = document.querySelector<HTMLElement>(`#side [data-group="${id}"] > .st-group-head`);
-  if (!btn) return;
-  editInline(btn, ".st-group-name", state.groups[id]?.name ?? "", (v) => {
-    if (v !== null && v.trim()) void mutate(["renameGroup", id, v.trim()]);
-  });
-}
-
-let flashTimer: number | undefined;
-function flash(text: string): void {
-  const f = $("#flash");
-  f.textContent = text;
-  f.classList.add("is-shown");
-  clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => f.classList.remove("is-shown"), 1600) as unknown as number;
-}
-
 // ---------------------------------------------------------------- drag and drop
 
-type Drag = { kind: "tab"; id: number } | { kind: "group"; id: GroupId };
-let drag: Drag | null = null;
+type Drop = { el: HTMLElement; key?: string; zone: "before" | "into" | "after"; container: GroupId | null; anchor: Anchor | undefined; depth: number };
 
-function clearDropMarks(): void {
-  document.querySelectorAll(".is-drop-before, .is-drop-target").forEach((x) => x.classList.remove("is-drop-before", "is-drop-target"));
+let dragKey: string | null = null;
+let drop: Drop | null = null;
+let openTimer: ReturnType<typeof setTimeout> | undefined;
+let openTarget: string | null = null;
+
+function line(): HTMLElement {
+  let l = document.getElementById("drop-line");
+  if (!l) {
+    l = h("div", { className: "st-drop-line is-float", id: "drop-line", attrs: { "aria-hidden": "true" } });
+    $("#tabs").append(l);
+  }
+  return l;
 }
 
-function makeDraggable(row: HTMLElement, d: Drag): void {
-  row.draggable = true;
-  row.addEventListener("dragstart", (e) => {
-    e.stopPropagation();
-    drag = d;
-    e.dataTransfer?.setData("text/plain", JSON.stringify(d));
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-    row.classList.add("is-dragging");
-  });
-  row.addEventListener("dragend", () => {
-    drag = null;
-    row.classList.remove("is-dragging");
-    clearDropMarks();
-  });
+function clearDrop(): void {
+  drop = null;
+  document.getElementById("drop-line")?.remove();
+  document.querySelectorAll(".is-drop-target").forEach((x) => x.classList.remove("is-drop-target"));
+  clearTimeout(openTimer);
+  openTarget = null;
 }
 
-function makeDropTarget(row: HTMLElement, mark: HTMLElement, cls: string, onDrop: (d: Drag) => void, accepts: (d: Drag) => boolean = () => true): void {
-  row.addEventListener("dragover", (e) => {
-    if (!drag || !accepts(drag)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (!mark.classList.contains(cls)) {
-      clearDropMarks();
-      mark.classList.add(cls);
-    }
-  });
-  row.addEventListener("dragleave", (e) => {
-    if (!row.contains(e.relatedTarget as globalThis.Node | null)) mark.classList.remove(cls);
-  });
-  row.addEventListener("drop", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    clearDropMarks();
-    if (drag && accepts(drag)) onDrop(drag);
-  });
+/** Left edge of the row at `depth` among `row`'s ancestors, for the insertion line and depth choice. */
+function leftAt(row: Row, el: HTMLElement, depth: number): number {
+  if (depth >= row.depth) return el.getBoundingClientRect().left;
+  if (depth === 0) return $("#tabs").getBoundingClientRect().left + 6;
+  return rowEl(groupKey(row.ancestors[depth]))?.getBoundingClientRect().left ?? el.getBoundingClientRect().left;
 }
 
-async function dropOnGroup(d: Drag, groupId: GroupId): Promise<void> {
-  if (d.kind === "group") {
-    await mutate(["moveGroup", d.id, groupId]);
+function computeDrop(e: DragEvent): Drop | null {
+  if (!dragKey) return null;
+  // The whole row counts: a tab's row div, or a group's header.
+  const target = (e.target as HTMLElement).closest<HTMLElement>("[data-drag]");
+  if (!target || !$("#tabs").contains(target)) {
+    // Below everything: to the top level, at the end.
+    const end = (e.target as HTMLElement).closest(".st-tabs-end, .st-newtab");
+    return end ? { el: end as HTMLElement, zone: "before", container: null, anchor: null, depth: 0 } : null;
+  }
+  const key = target.dataset.drag!;
+  const i = target.classList.contains("st-peek-row") ? rows.findIndex((r) => r.key === key && r.peek) : rows.findIndex((r) => r.key === key && !r.peek);
+  if (i < 0 || key === dragKey) return null;
+  const row = rows[i];
+  if (dragKey.startsWith("g:") && (key === dragKey || row.ancestors.includes(dragKey.slice(2)))) return null;
+  const r = target.getBoundingClientRect();
+  const zone = dropZone(row.kind, (e.clientY - r.top) / r.height);
+  const node = findNode(tree, key);
+  const skip = movingTabs(dragKey);
+  const container0 = row.ancestors[row.ancestors.length - 1] ?? null;
+
+  if (zone === "into" && row.kind === "group") {
+    const gid = key.slice(2);
+    const last = lastTabOf(node, skip);
+    return { el: target, key, zone, container: gid, anchor: last === undefined ? undefined : { after: last }, depth: row.depth + 1 };
+  }
+  if (zone === "before") {
+    const first = firstTab(node);
+    return { el: target, key, zone, container: container0, anchor: first === undefined || skip.includes(first) ? undefined : { before: first }, depth: row.depth };
+  }
+  // After: below the last row of nested groups, moving left picks a shallower depth.
+  const range = row.peek ? { min: row.depth, max: row.depth } : depthRange(rows, i);
+  let depth = range.max;
+  while (depth > range.min && e.clientX < leftAt(row, target, depth)) depth--;
+  const container = containerAt(row, depth);
+  const outer = depth < row.depth ? findNode(tree, groupKey(row.ancestors[depth])) : node;
+  const last = lastTabOf(outer, skip);
+  return { el: target, key, zone, container, anchor: last === undefined ? undefined : { after: last }, depth };
+}
+
+function showDrop(d: Drop): void {
+  document.querySelectorAll(".is-drop-target").forEach((x) => x.classList.remove("is-drop-target"));
+  if (d.zone === "into" && d.container) {
+    document.getElementById("drop-line")?.remove();
+    document.querySelector(`#tabs [data-group="${CSS.escape(d.container)}"]`)?.classList.add("is-drop-target");
     return;
   }
-  const tab = tabById(d.id);
-  if (!tab) return;
-  // Keep group members next to each other in the window too.
-  const members = tabsUnder(groupId).filter((t) => t.id !== tab.id);
-  if (members.length) {
-    const last = Math.max(...members.map((t) => t.index));
-    await chrome.tabs.move(tab.id, { index: tab.index > last ? last + 1 : last });
-  }
-  await mutate(["assignTab", tab, groupId]);
+  const l = line();
+  const list = $("#tabs").getBoundingClientRect();
+  const r = d.el.getBoundingClientRect();
+  const row = rows.find((x) => x.key === d.key);
+  const left = row ? leftAt(row, d.el, d.depth) : r.left;
+  const box = d.zone === "before" ? r.top : (d.depth < (row?.depth ?? 0) || row?.kind === "group" ? groupBottom(d.el) : r.bottom);
+  l.style.top = `${box - list.top + $("#tabs").scrollTop - 1}px`;
+  l.style.left = `${left - list.left + 6}px`;
 }
 
-async function dropOnTab(d: Drag, target: TabInfo): Promise<void> {
-  if (d.kind !== "tab" || d.id === target.id) return;
-  const tab = tabById(d.id);
-  if (!tab) return;
-  // The line is drawn above the target, so land just before it.
-  await chrome.tabs.move(tab.id, { index: tab.index < target.index ? target.index - 1 : target.index });
-  const gid = state.tabs[String(target.id)]?.groupId ?? null;
-  await mutate(["assignTab", tab, gid]);
+/** Bottom edge of a group (header plus open body) that a header belongs to. */
+function groupBottom(el: HTMLElement): number {
+  const box = el.closest(".st-group");
+  return (box ?? el).getBoundingClientRect().bottom;
 }
 
-async function dropOnRoot(d: Drag): Promise<void> {
-  if (d.kind === "group") await mutate(["moveGroup", d.id, null]);
-  else {
-    const tab = tabById(d.id);
-    if (tab) await mutate(["assignTab", tab, null]);
-  }
+function setupDrag(): void {
+  const list = $("#tabs");
+  list.addEventListener("dragstart", (e) => {
+    const src = (e.target as HTMLElement).closest<HTMLElement>("[data-drag]");
+    if (!src) return;
+    dragKey = src.dataset.drag!;
+    e.dataTransfer?.setData("text/plain", dragKey);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    src.classList.add("is-dragging");
+    closeMenu(0, false);
+  });
+  list.addEventListener("dragend", (e) => {
+    (e.target as HTMLElement).closest?.("[data-drag]")?.classList.remove("is-dragging");
+    dragKey = null;
+    clearDrop();
+  });
+  list.addEventListener("dragover", (e) => {
+    if (!dragKey) return;
+    // Auto-scroll near the edges.
+    const r = list.getBoundingClientRect();
+    if (e.clientY - r.top < 32) list.scrollTop -= 8;
+    else if (r.bottom - e.clientY < 32) list.scrollTop += 8;
+    const d = computeDrop(e);
+    if (!d) {
+      clearDrop();
+      return;
+    }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    drop = d;
+    showDrop(d);
+    // Hovering a closed group for 550 ms opens it.
+    const key = d.key ?? null;
+    const row = rows.find((x) => x.key === key);
+    if (key !== openTarget) {
+      clearTimeout(openTimer);
+      openTarget = key;
+      if (row?.kind === "group" && !row.open) {
+        openTimer = setTimeout(() => void mutate(["toggleCollapsed", key!.slice(2)]), 550);
+      }
+    }
+  });
+  list.addEventListener("dragleave", (e) => {
+    if (!list.contains(e.relatedTarget as globalThis.Node | null)) clearDrop();
+  });
+  list.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const d = drop;
+    const key = dragKey;
+    clearDrop();
+    if (!d || !key) return;
+    void moveItem(key, d.container, d.anchor);
+  });
 }
 
 // ---------------------------------------------------------------- sidebar rendering
@@ -533,33 +770,43 @@ function activate(t: TabInfo): void {
   void chrome.tabs.update(t.id, { active: true });
 }
 
-function renderTab(n: Extract<Node, { kind: "tab" }>): HTMLElement {
+function renderTab(n: Extract<Node, { kind: "tab" }>, peek = false): HTMLElement {
   const t = n.tab;
+  const key = tabKey(t.id);
   const custom = state.tabs[String(t.id)]?.customTitle;
   const cls = ["st-tab", t.active && "is-active", custom && "is-renamed", (t.audible || t.muted) && "is-audio", t.discarded && "is-asleep"].filter(Boolean).join(" ");
   const main = h(
     "button",
-    { type: "button", className: "st-tab-main", title: `${n.title}\n${t.url}${t.discarded ? "\nAsleep: reloads when you open it" : ""}` },
+    {
+      type: "button", className: "st-tab-main",
+      title: `${n.title}\n${t.url}${t.discarded ? "\nAsleep" : ""}${custom ? `\nOriginal title: ${t.title}` : ""}`,
+      attrs: { tabindex: "-1" },
+      dataset: { key },
+    },
     fav(t.url),
     h("span", { className: "st-tab-title", textContent: n.title }),
-    custom ? h("span", { className: "st-renamed-mark", title: `Renamed. Original: ${t.title}` }) : null,
+    custom ? h("span", { className: "st-renamed-mark" }) : null,
   );
-  const row = h("div", { className: cls, attrs: { role: "treeitem", "aria-selected": String(!!t.active) }, dataset: { tab: String(t.id) } }, main);
+  const row = h("div", { className: cls + (peek ? " st-peek-row" : ""), attrs: { role: "treeitem", "aria-selected": String(!!t.active) }, dataset: { tab: String(t.id), drag: key } }, main);
   if (t.audible || t.muted) {
     const label = t.muted ? "Unmute tab" : "Mute tab";
     const audio = h(
       "button",
-      { type: "button", className: "st-tab-btn st-audio", title: label, attrs: { "aria-label": label } },
+      { type: "button", className: "st-tab-btn st-audio", title: label, attrs: { "aria-label": label, tabindex: "-1" } },
       t.muted ? icon("mute", 13) : h("span", { className: "st-eq", attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i")),
     );
     audio.addEventListener("click", () => void chrome.tabs.update(t.id, { muted: !t.muted }));
     row.append(audio);
   }
   const close = iconBtn("close", "Close tab", "st-tab-btn st-close", 13);
+  close.tabIndex = -1;
   close.addEventListener("click", () => void chrome.tabs.remove(t.id));
   row.append(close);
 
-  main.addEventListener("click", () => activate(t));
+  main.addEventListener("click", () => {
+    focusKey = key;
+    activate(t);
+  });
   row.addEventListener("auxclick", (e) => {
     if (e.button === 1) void chrome.tabs.remove(t.id);
   });
@@ -567,18 +814,22 @@ function renderTab(n: Extract<Node, { kind: "tab" }>): HTMLElement {
   row.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openMenu(e.clientX, e.clientY, tabMenu(t));
+    focusKey = key;
+    menuAt(e, row, tabMenu(t), refocusTree);
   });
-  makeDraggable(row, { kind: "tab", id: t.id });
-  makeDropTarget(row, row, "is-drop-before", (d) => void dropOnTab(d, t), (d) => d.kind === "tab" && d.id !== t.id);
+  row.draggable = true;
   return row;
 }
 
 function renderGroup(n: Extract<Node, { kind: "group" }>): HTMLElement {
   const g = n.group;
+  const key = groupKey(g.id);
   const head = h(
     "button",
-    { type: "button", className: "st-group-head", title: `${g.name} (${n.tabCount} tabs)`, attrs: { "aria-expanded": String(!g.collapsed) } },
+    {
+      type: "button", className: "st-group-head", title: `${g.name} (${n.tabCount} tabs)`,
+      attrs: { "aria-expanded": String(!g.collapsed), tabindex: "-1" }, dataset: { key, drag: key },
+    },
     h("span", { className: "st-group-arrow" }, icon("chevron", 12)),
     h("span", { className: "st-group-swatch" }),
     h("span", { className: "st-group-name", textContent: g.name }),
@@ -592,7 +843,13 @@ function renderGroup(n: Extract<Node, { kind: "group" }>): HTMLElement {
     head,
     h("div", { className: "st-group-wrap" }, h("div", { className: "st-group-clip" }, body)),
   );
-  head.addEventListener("click", () => void mutate(["toggleCollapsed", g.id]));
+  // The active tab stays visible under a collapsed header.
+  const act = activeUnder(n);
+  if (act) box.append(h("div", { className: "st-group-peek" }, renderTab(act, true)));
+  head.addEventListener("click", () => {
+    focusKey = key;
+    toggleGroup(g.id);
+  });
   head.addEventListener("dblclick", (e) => {
     e.preventDefault();
     startGroupRename(g.id);
@@ -600,11 +857,21 @@ function renderGroup(n: Extract<Node, { kind: "group" }>): HTMLElement {
   head.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openMenu(e.clientX, e.clientY, groupMenu(g.id));
+    focusKey = key;
+    menuAt(e, head, groupMenu(g.id), refocusTree);
   });
-  makeDraggable(head, { kind: "group", id: g.id });
-  makeDropTarget(head, box, "is-drop-target", (d) => void dropOnGroup(d, g.id), (d) => !(d.kind === "group" && (d.id === g.id || isUnder(g.id, d.id))));
+  head.draggable = true;
   return box;
+}
+
+/** Open or close a group: flip the class at once so it animates, then store it. */
+function toggleGroup(id: GroupId): void {
+  const box = document.querySelector<HTMLElement>(`#tabs [data-group="${CSS.escape(id)}"]`);
+  if (box) {
+    const closed = box.classList.toggle("is-collapsed");
+    box.querySelector(":scope > .st-group-head")?.setAttribute("aria-expanded", String(!closed));
+  }
+  void mutate(["toggleCollapsed", id]);
 }
 
 function renderNode(n: Node): HTMLElement {
@@ -623,39 +890,80 @@ function renderPins(): void {
     b.addEventListener("click", () => activate(t));
     b.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openMenu(e.clientX, e.clientY, tabMenu(t));
+      menuAt(e, b, pinnedMenu(t), () => b.isConnected && b.focus());
+    });
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        menuAt(null, b, pinnedMenu(t), () => b.isConnected && b.focus());
+      }
     });
     box.append(b);
   }
 }
 
+/** Without collapse state: if this is unchanged, only open/closed classes need updating. */
+function signature(): string {
+  const strip = (list: Node[]): unknown =>
+    list.map((n) => (n.kind === "tab" ? [n.tab.id, n.title, n.tab.url, n.tab.active, n.tab.audible, n.tab.muted, n.tab.discarded, state.tabs[String(n.tab.id)]?.customTitle] : [n.group.id, n.group.name, n.group.color, n.tabCount, strip(n.children)]));
+  return JSON.stringify([strip(tree), query]);
+}
+
+function focusRow(key: string | undefined): void {
+  const el = key ? rowEl(key) : null;
+  if (el) {
+    setTabStop(key!);
+    el.focus();
+  }
+}
+
+function setTabStop(key: string): void {
+  focusKey = key;
+  const stop = rowEl(key);
+  document.querySelectorAll<HTMLElement>("#tabs [data-key]").forEach((e) => (e.tabIndex = e === stop ? 0 : -1));
+}
+
 function renderTabs(): void {
   const list = $("#tabs");
+  const hadFocus = list.contains(document.activeElement);
   const scroll = list.scrollTop;
-  list.replaceChildren();
-  const tree = filterTree(buildTree(state, windowId, tabs), query);
-  for (const n of tree) list.append(renderNode(n));
-  if (!tree.length && query) list.append(h("div", { className: "st-empty", textContent: "No tabs match." }));
-
-  const add = h(
-    "div",
-    { className: "st-tab st-newtab" },
-    h(
-      "button",
-      { type: "button", className: "st-tab-main" },
-      icon("plus", 16),
-      h("span", { className: "st-tab-title", textContent: "New tab" }),
-      h("span", { className: "st-kbd", textContent: "Ctrl T" }),
-    ),
-  );
-  add.firstElementChild!.addEventListener("click", () => void chrome.tabs.create({ windowId }));
-  list.append(add);
-  // Dropping on "New tab" or the space below moves the item to the top level.
-  const end = h("div", { className: "st-tabs-end", title: "Drop here to ungroup" });
-  makeDropTarget(end, add, "is-drop-before", (d) => void dropOnRoot(d));
-  makeDropTarget(add, add, "is-drop-before", (d) => void dropOnRoot(d));
-  list.append(end);
-  list.scrollTop = scroll;
+  tree = filterTree(buildTree(state, windowId, tabs), query);
+  rows = visibleRows(tree);
+  const sig = signature();
+  if (sig === lastSig) {
+    // Only open/closed changed: keep the elements so the change animates.
+    for (const g of Object.values(state.groups)) {
+      const box = list.querySelector<HTMLElement>(`[data-group="${CSS.escape(g.id)}"]`);
+      if (!box) continue;
+      box.classList.toggle("is-collapsed", g.collapsed && !query);
+      box.querySelector(":scope > .st-group-head")?.setAttribute("aria-expanded", String(!g.collapsed || !!query));
+    }
+  } else {
+    lastSig = sig;
+    list.replaceChildren();
+    for (const n of tree) list.append(renderNode(n));
+    if (!tree.length && query) list.append(h("div", { className: "st-empty", textContent: "No tabs match." }));
+    const add = h(
+      "div",
+      { className: "st-tab st-newtab" },
+      h(
+        "button",
+        { type: "button", className: "st-tab-main", attrs: { tabindex: "-1" } },
+        icon("plus", 16),
+        h("span", { className: "st-tab-title", textContent: "New tab" }),
+        h("span", { className: "st-kbd", textContent: "Ctrl T" }),
+      ),
+    );
+    add.firstElementChild!.addEventListener("click", () => void chrome.tabs.create({ windowId }));
+    list.append(add, h("div", { className: "st-tabs-end" }));
+    list.scrollTop = scroll;
+  }
+  // One tab stop for the whole tree: the focused row, else the active tab, else the first row.
+  const visible = new Set(rows.map((r) => r.key));
+  const active = tabs.find((t) => t.windowId === windowId && t.active);
+  if (!focusKey || !visible.has(focusKey)) focusKey = active && visible.has(tabKey(active.id)) ? tabKey(active.id) : rows[0]?.key;
+  if (focusKey) setTabStop(focusKey);
+  if (hadFocus && !list.contains(document.activeElement)) focusRow(focusKey);
 }
 
 function renderSaved(): void {
@@ -694,11 +1002,100 @@ function renderSaved(): void {
       icon("reopen", 13),
     );
     row.addEventListener("click", () => void restoreSaved(sv));
+    const menu = (e: MouseEvent | null) => menuAt(e, row, savedMenu(sv), () => row.isConnected && row.focus());
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openMenu(e.clientX, e.clientY, savedMenu(sv));
+      menu(e);
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        menu(null);
+      }
     });
     box.append(row);
+  }
+}
+
+// ---------------------------------------------------------------- tree keyboard
+
+function onTreeKey(e: KeyboardEvent): void {
+  if (editing || menuOpen()) return;
+  const key = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-key]")?.dataset.key ?? focusKey;
+  if (!key) return;
+  const row = rows.find((r) => r.key === key);
+  const node = findNode(tree, key);
+  const isGroup = key.startsWith("g:");
+  const ctrlShift = (e.ctrlKey || e.metaKey) && e.shiftKey;
+
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    const m = treeKey(rows, key, e.key as TreeKey);
+    if (m && "focus" in m) focusRow(m.focus);
+    else if (m && "toggle" in m) toggleGroup(m.toggle.slice(2));
+    return;
+  }
+  if (ctrlShift && (e.key === "PageUp" || e.key === "PageDown")) {
+    e.preventDefault();
+    void shift(key, e.key === "PageUp" ? -1 : 1);
+    return;
+  }
+  switch (e.key) {
+    case "Enter":
+      e.preventDefault();
+      if (isGroup) toggleGroup(key.slice(2));
+      else if (node?.kind === "tab") activate(node.tab);
+      break;
+    case "F2":
+      e.preventDefault();
+      e.stopPropagation();
+      if (isGroup) startGroupRename(key.slice(2));
+      else startTabRename(Number(key.slice(2)));
+      break;
+    case "Delete":
+      e.preventDefault();
+      if (isGroup) {
+        const id = key.slice(2);
+        const n = tabsUnder(id).length;
+        menuAt(null, rowEl(key), [
+          { head: `Close “${state.groups[id].name}” and ${n} tab${n === 1 ? "" : "s"}?` },
+          { label: "Close group and its tabs", icon: "trash", danger: true, action: () => void closeGroup(id, false) },
+          { label: "Cancel", icon: "close", action: () => undefined },
+        ], refocusTree);
+      } else if (node?.kind === "tab") {
+        const next = rows[rows.findIndex((r) => r.key === key) + 1] ?? rows[rows.findIndex((r) => r.key === key) - 1];
+        if (next) focusKey = next.key;
+        void chrome.tabs.remove(node.tab.id);
+      }
+      break;
+    case "ContextMenu":
+      e.preventDefault();
+      openRowMenu(key);
+      break;
+    case "F10":
+      if (e.shiftKey) {
+        e.preventDefault();
+        openRowMenu(key);
+      }
+      break;
+    case "[":
+      e.preventDefault();
+      void outdent(key);
+      break;
+    case "]":
+      e.preventDefault();
+      void indent(key);
+      break;
+  }
+  void row;
+}
+
+function openRowMenu(key: string): void {
+  const el = rowEl(key);
+  if (key.startsWith("g:")) menuAt(null, el, groupMenu(key.slice(2)), refocusTree);
+  else {
+    const t = tabById(Number(key.slice(2)));
+    if (t) menuAt(null, el, tabMenu(t), refocusTree);
   }
 }
 
@@ -715,7 +1112,7 @@ function railTab(t: TabInfo): HTMLElement {
   b.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openMenu(e.clientX, e.clientY, tabMenu(t));
+    menuAt(e, b, tabMenu(t));
   });
   return b;
 }
@@ -727,7 +1124,7 @@ function railNode(n: Node): HTMLElement {
   box.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openMenu(e.clientX, e.clientY, groupMenu(g.id));
+    menuAt(e, box, groupMenu(g.id));
   });
   if (g.collapsed || !n.children.length) {
     const bar = h("button", { type: "button", className: "st-rail-bar", title: `${g.name} (${n.tabCount} tabs)`, attrs: { "aria-label": `Open ${g.name}` } });
@@ -754,20 +1151,21 @@ function renderRail(): void {
 }
 
 // Hover the rail to peek at the full sidebar: open after 140 ms, close 320 ms after leaving.
-let peekTimer: number | undefined;
+let peekTimer: ReturnType<typeof setTimeout> | undefined;
 function setPeek(on: boolean, delay: number): void {
   clearTimeout(peekTimer);
   peekTimer = setTimeout(() => {
     const side = $("#side");
-    if (!on && (menuOpen() || editing || drag || side.contains(document.activeElement))) return;
+    if (!on && (menuOpen() || editing || dragKey || side.contains(document.activeElement))) return;
     side.classList.toggle("is-peek", on && state.compact);
-  }, delay) as unknown as number;
+  }, delay);
 }
 
 // ---------------------------------------------------------------- render loop
 
-async function render(): Promise<void> {
+async function render(force = false): Promise<void> {
   if (editing) return;
+  if (force) lastSig = "";
   $("#app").classList.toggle("is-compact", state.compact);
   if (!state.compact) $("#side").classList.remove("is-peek");
   $<HTMLButtonElement>("#compact").setAttribute("aria-pressed", String(state.compact));
@@ -781,21 +1179,24 @@ async function render(): Promise<void> {
     pendingRename = null;
     startGroupRename(id);
   }
-  // Keep the active tab in view.
-  document.querySelector("#tabs .st-tab.is-active")?.scrollIntoView({ block: "nearest" });
+  // A menu whose row is gone closes.
+  if (menuOpen() && focusKey && !rowEl(focusKey) && !document.querySelector("#side .st-pin:focus")) closeMenu(0, false);
+  // Bring the active tab into view when it changes, not on every re-render.
+  const active = tabs.find((t) => t.windowId === windowId && t.active);
+  if (active && active.id !== lastActive) {
+    lastActive = active.id;
+    document.querySelector<HTMLElement>(`#tabs [data-tab="${active.id}"]:not(.st-peek-row), #tabs .st-peek-row[data-tab="${active.id}"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" });
+  }
 }
 
-let timer: number | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
 function refresh(): void {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     [state, tabs] = await Promise.all([load(), allTabs()]);
-  sleepPrefs = normalizeSleep((await chrome.storage.local.get(SLEEP_KEY))[SLEEP_KEY]);
-  chrome.storage.onChanged.addListener((c, area) => {
-    if (area === "local" && c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
-  });
     await render();
-  }, 30) as unknown as number;
+  }, 30);
 }
 
 // ---------------------------------------------------------------- start
@@ -812,14 +1213,24 @@ async function main(): Promise<void> {
   fillIcons();
   windowId = (await chrome.windows.getCurrent()).id ?? -1;
   [state, tabs] = await Promise.all([load(), allTabs()]);
-  sleepPrefs = normalizeSleep((await chrome.storage.local.get(SLEEP_KEY))[SLEEP_KEY]);
+  const got = await chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
+  sleepPrefs = normalizeSleep(got[SLEEP_KEY]);
+  mirrorOn = normalizeMirror(got[MIRROR_KEY]).on;
   chrome.storage.onChanged.addListener((c, area) => {
-    if (area === "local" && c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
+    if (area !== "local") return;
+    if (c[SLEEP_KEY]) sleepPrefs = normalizeSleep(c[SLEEP_KEY].newValue);
+    if (c[MIRROR_KEY]) mirrorOn = normalizeMirror(c[MIRROR_KEY].newValue).on;
   });
 
   $<HTMLInputElement>("#search").addEventListener("input", (e) => {
     query = (e.target as HTMLInputElement).value;
     renderTabs();
+  });
+  $<HTMLInputElement>("#search").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" && rows.length) {
+      e.preventDefault();
+      focusRow(rows[0].key);
+    }
   });
   $("#new-group").addEventListener("click", async () => {
     const active = tabs.find((t) => t.windowId === windowId && t.active && !state.tabs[String(t.id)]?.groupId);
@@ -838,15 +1249,28 @@ async function main(): Promise<void> {
   });
   $("#side").addEventListener("mouseleave", () => setPeek(false, 320));
 
+  const list = $("#tabs");
+  list.addEventListener("keydown", onTreeKey);
+  list.addEventListener("focusin", (e) => {
+    const k = (e.target as HTMLElement).closest<HTMLElement>("[data-key]")?.dataset.key;
+    if (k) setTabStop(k);
+  });
+  list.addEventListener("scroll", () => closeMenu(0, false));
+  list.addEventListener("contextmenu", (e) => {
+    if ((e.target as HTMLElement).closest("[data-key], .st-newtab")) return;
+    e.preventDefault();
+    menuAt(e, null, emptySpaceMenu(), refocusTree);
+  });
+  setupDrag();
+
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       if (state.compact) $("#side").classList.add("is-peek");
       $<HTMLInputElement>("#search").focus();
     }
-    if (e.key === "Escape") {
-      if (menuOpen()) closeMenu();
-      else if (document.activeElement === $("#search") && query) {
+    if (e.key === "Escape" && !menuOpen()) {
+      if (document.activeElement === $("#search") && query) {
         $<HTMLInputElement>("#search").value = query = "";
         renderTabs();
       } else {
@@ -854,7 +1278,8 @@ async function main(): Promise<void> {
         $("#side").classList.remove("is-peek");
       }
     }
-    if (e.key === "F2") {
+    // F2 outside the tree renames the active tab.
+    if (e.key === "F2" && !list.contains(document.activeElement)) {
       const active = tabs.find((t) => t.windowId === windowId && t.active);
       if (active) startTabRename(active.id);
     }
@@ -873,7 +1298,7 @@ async function main(): Promise<void> {
   ] as unknown as { addListener(cb: () => void): void }[]) {
     ev.addListener(refresh);
   }
-  await render();
+  await render(true);
 }
 
 void main();
