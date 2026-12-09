@@ -89,7 +89,7 @@ describe("prefs and cache", () => {
   const a = { id: "UC" + "a".repeat(22), title: "beta" };
   const b = { id: "UC" + "b".repeat(22), title: "Alpha" };
   it("normalizes with safe defaults", () => {
-    expect(normalizeYt(undefined)).toEqual({ channels: [], categories: DEFAULT_CATEGORIES, hideShorts: true, replace: true, background: true, lastVisit: 0 });
+    expect(normalizeYt(undefined)).toEqual({ channels: [], categories: DEFAULT_CATEGORIES, hideShorts: true, replace: true, background: true, skin: true, lastVisit: 0 });
     const p = normalizeYt({ channels: [a, { id: "nope", title: "x" }, b, a], hideShorts: false });
     expect(p.channels.map((c) => c.title)).toEqual(["Alpha", "beta"]);
     expect(p.hideShorts).toBe(false);

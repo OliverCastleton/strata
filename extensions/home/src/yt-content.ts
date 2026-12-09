@@ -4,10 +4,12 @@
 // 2. Distraction-free YouTube (unhook.ts): marks <html> for static/unhook.css,
 //    keeps autoplay off and opens Shorts in the normal player. Suggested videos
 //    stay hidden; YouTube's own homepage offers "Show suggestions for 1 hour".
-// 3. In the listen bar's player tab, it reports what's playing and obeys
+// 3. youtube.com in the Strata skin (yt-skin.ts, static/yt-skin.css).
+// 4. In the listen bar's player tab, it reports what's playing and obeys
 //    play/pause/next/previous/seek from Strata's YouTube page.
 
 import { YT_KEY, isYouTubeHome, normalizeYt } from "./yt";
+import { startYtSkin } from "./yt-skin";
 import type { NowPlaying, ToBackground, ToPlayer } from "./player";
 import { SHOW_FOR_MIN, UNHOOK_KEY, hideTokens, normalizeUnhook, shortsRedirect, showSuggestions, suggestionsShown, untilText, type Unhook } from "./unhook";
 
@@ -184,6 +186,7 @@ async function distractionFree(): Promise<void> {
   }, 2000);
 }
 
+startYtSkin();
 void redirect();
 void distractionFree();
 void player();

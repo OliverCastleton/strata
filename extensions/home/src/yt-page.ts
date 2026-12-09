@@ -654,6 +654,7 @@ async function settingsMenu(): Promise<void> {
   openMenu(r.right - 260, r.bottom + 6, [
     { label: "Open this page for youtube.com", checked: prefs.replace, action: () => void setReplace(!prefs.replace) },
     { label: "Keep playing in the background", checked: prefs.background, action: () => void save({ ...prefs, background: !prefs.background }) },
+    { label: "YouTube in your skin", checked: prefs.skin, action: () => void save({ ...prefs, skin: !prefs.skin }) },
     { label: "Hide Shorts", checked: prefs.hideShorts, action: () => void save({ ...prefs, hideShorts: !prefs.hideShorts }).then(render) },
     { label: "Edit categories", action: () => openDrawer(true, "categories") },
     { label: "YouTube's own homepage", action: () => (location.href = "https://www.youtube.com/?app=desktop") },
