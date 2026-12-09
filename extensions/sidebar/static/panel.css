@@ -129,3 +129,10 @@ img.st-fav { background: none; object-fit: contain; }
 .st-space { min-width: 0; padding: 0 var(--st-space-3); }
 .st-space > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-space-new { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 var(--st-space-3); font: inherit; font-size: var(--st-fs-sm); background: var(--st-field); color: var(--st-text); border: var(--st-border-w) solid var(--st-focus); border-radius: var(--st-radius-sm); outline: 0; }
+
+/* Soros inside the sidebar: the Soros panel in a frame, so both share the one side panel */
+.st-soros { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--st-chrome); }
+.st-soros[hidden] { display: none; }
+.st-soros iframe { flex: 1 1 auto; width: 100%; border: 0; background: transparent; }
+.st-soros-missing { margin: var(--st-space-6); color: var(--st-text-2); font-size: var(--st-fs-sm); line-height: 1.5; }
+.is-soros > .st-side, .is-soros > .st-rail { display: none !important; }

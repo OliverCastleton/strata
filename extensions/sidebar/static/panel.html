@@ -18,6 +18,7 @@
         <span class="st-space-dot" id="space-dot" hidden></span>
         <span class="st-side-title st-grow" id="side-title">Strata</span>
         <button type="button" class="st-iconbtn" id="new-group" title="New group (with the current tab)" aria-label="New group" data-icon="folder"></button>
+        <button type="button" class="st-iconbtn" id="soros" title="Soros (Focus, Time, Assistant)" aria-label="Soros" aria-pressed="false" data-icon="soros"></button>
         <button type="button" class="st-iconbtn" id="skin" title="Skin and theme" aria-label="Skin and theme" data-icon="palette"></button>
         <button type="button" class="st-iconbtn" id="compact" title="Icons only" aria-label="Icons only" aria-pressed="false" data-icon="sidebar"></button>
       </div>
@@ -34,6 +35,13 @@
       <div class="st-saved" id="saved"></div>
       <div class="st-spaces" id="spaces" role="toolbar" aria-label="Workspaces" hidden></div>
     </aside>
+    <section class="st-soros" id="soros-view" aria-label="Soros" hidden>
+      <div class="st-side-head">
+        <button type="button" class="st-iconbtn" id="soros-back" title="Back to tabs" aria-label="Back to tabs" data-icon="back"></button>
+        <span class="st-side-title st-grow">Soros</span>
+      </div>
+      <p class="st-soros-missing" id="soros-missing" hidden>Soros for Strata isn't installed or is turned off. It comes with Strata: check chrome://extensions.</p>
+    </section>
   </div>
   <div class="st-flash" id="flash" role="status"></div>
   <script type="module" src="panel.js"></script>

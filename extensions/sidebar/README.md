@@ -25,6 +25,9 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   Go to row for addresses. An open tab is always offered before a saved copy would open twice. Tab searches only
   saved pages, Esc clears and then leaves. Nothing leaves the machine until you pick the Web row.
 - Icons-only rail: hover it to peek at the full sidebar
+- Soros inside the sidebar (the Soros button in the header or rail): Focus, Time and the assistant from Soros for
+  Strata, shown in place of the tab list, so you don't lose the sidebar to a second side panel. The back arrow returns
+  to your tabs
 - Four skins (Dune, Basalt, Slate, Mica), each dark or light or following the system: the palette button in the header.
   The choice is shared: picking a skin here, on the new tab page, on the YouTube page or in Soros options changes all of them
   and, in Strata builds, the browser's own frame, tabs and toolbar too (a theme picked by hand in the browser stays until
@@ -60,9 +63,11 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   tab search. In plain Chromium those two keep their Chromium meaning; set any key at
   chrome://extensions/shortcuts.
 
-Limits as an extension: the side panel's width is set by dragging its edge and
-it can't auto-expand on hover. Strata uses Chromium's own vertical tabs (collapsed
-to icons, expanding on hover, or horizontal from the tab strip's menu) next to it.
+Strata's tab bar is Chromium's own vertical tab strip (on by default in Strata, collapsed
+to icons and expanding on hover: `patches/strata/defaults/vertical-tabs.patch`). This
+sidebar sits next to it in the side panel for what Chromium can't do: groups inside
+groups, renamed tabs, saved groups, sync and Soros. Its width is set by dragging the
+panel's edge.
 
 ## Install
 
