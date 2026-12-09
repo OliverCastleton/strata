@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- Hand-written fixture shaped like DuckDuckGo's results page (selectors in src/serp-selectors.ts).
+     Neutral query, nothing personal. Passing against this does not prove the live page works. -->
+<html lang="en"><head><meta charset="utf-8"><title>volcano types at DuckDuckGo</title><style>[data-testid="mainline"]{max-width:640px;margin-left:120px}</style></head>
+<body>
+<header><a href="/">DuckDuckGo</a><form><input name="q" value="volcano types"></form></header>
+<section data-testid="mainline">
+  <ol class="react-results--main">
+    <li data-layout="ad"><article data-testid="ad"><a href="https://ads.example/x">Sponsored volcano tours</a></article></li>
+    <li data-layout="organic"><article data-testid="result"><div><a data-testid="result-extras-url-link" href="https://encyclopedia.example/volcano">encyclopedia.example › volcano</a></div><h2><a data-testid="result-title-a" href="https://encyclopedia.example/volcano"><span>Volcano types explained</span></a></h2><div data-result="snippet">Shield, cinder cone and stratovolcano compared.</div></article></li>
+    <li data-layout="organic"><article data-testid="result"><div><a data-testid="result-extras-url-link" href="https://spam.example/v">spam.example</a></div><h2><a data-testid="result-title-a" href="https://spam.example/v"><span>Top 10 volcano facts</span></a></h2><div data-result="snippet">You won't believe number 7.</div></article></li>
+    <li data-layout="organic"><article data-testid="result"><div><a data-testid="result-extras-url-link" href="https://geo.example/types">geo.example › types</a></div><h2><a data-testid="result-title-a" href="https://geo.example/types"><span>The three main volcano types</span></a></h2><div data-result="snippet">A geology primer.</div></article></li>
+    <li data-layout="organic"><article data-testid="result"><div><a data-testid="result-extras-url-link" href="https://docs.wiki.example/volcanoes">docs.wiki.example</a></div><h2><a data-testid="result-title-a" href="https://docs.wiki.example/volcanoes"><span>Volcanoes - wiki</span></a></h2><div data-result="snippet">Overview article.</div></article></li>
+  </ol>
+</section>
+</body></html>

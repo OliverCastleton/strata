@@ -18,9 +18,14 @@ const options = {
   outdir: "dist",
   logLevel: "info",
 };
+// Content scripts can't be modules: the DuckDuckGo skin is a classic script.
+const content = { entryPoints: ["src/serp.ts"], bundle: true, format: "iife", target: "chrome116", outdir: "dist", logLevel: "info" };
 if (watch) {
+  const c2 = await esbuild.context(content);
+  await c2.watch();
   const ctx = await esbuild.context(options);
   await ctx.watch();
 } else {
   await esbuild.build(options);
+  await esbuild.build(content);
 }

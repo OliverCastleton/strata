@@ -10,7 +10,9 @@ import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syn
 import { SAVE_GROUP, forgetIndex, markLoad, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
 import { handleLibOp, saveWithCard, thumbsGc } from "./lib-ops";
 import { LIB_OP, type LibRequest } from "./libproto";
-import { META_KEY } from "./library";
+import { META_KEY, normalizeMeta, normalizeUrl } from "./library";
+import { flattenLib } from "./libview";
+import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 
@@ -320,9 +322,11 @@ chrome.runtime.onInstalled.addListener(mirrorSoon);
 
 // ---------------------------------------------------------------- library: saving, page menu, Tidy signals
 
-chrome.runtime.onMessage.addListener((msg: { type?: string; req?: LibRequest }, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: { type?: string; req?: LibRequest }, sender, sendResponse) => {
   if (msg?.type !== LIB_OP || !msg.req) return false;
   const req = msg.req;
+  // A save from a page (the DuckDuckGo skin) shows its card in that page's window.
+  if (req.op === "save" && req.windowId === undefined && sender.tab) req.windowId = sender.tab.windowId;
   (req.op === "save" && req.card !== false ? saveWithCard(req) : handleLibOp(req)).then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
   return true;
 });
@@ -376,3 +380,30 @@ chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "strata.thumbs.gc") void thumbsGc();
 });
 chrome.runtime.onStartup.addListener(() => void thumbsGc().catch(() => {}));
+
+// ---------------------------------------------------------------- DuckDuckGo skin (spec 06)
+
+// The content script sends the query and the result addresses; they are matched here against the library
+// and the answer goes back to that page only. Nothing else leaves the browser.
+chrome.runtime.onMessage.addListener((msg: { type?: string; query?: string; urls?: string[]; tabId?: number }, sender, sendResponse) => {
+  if (msg?.type === SERP_SWITCH && typeof msg.tabId === "number") {
+    void chrome.tabs.get(msg.tabId).then(async (t) => {
+      await chrome.tabs.update(msg.tabId!, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    }).catch(() => {});
+    return false;
+  }
+  if (msg?.type !== SERP_MATCH || !sender.tab || !/^https:\/\/duckduckgo\.com\//.test(sender.url ?? "")) return false;
+  void (async () => {
+    const got = await chrome.storage.local.get([META_KEY, "strata.sync.state"]);
+    const meta = normalizeMeta(got[META_KEY]);
+    const map = (got["strata.sync.state"] as { map?: Record<string, string> } | undefined)?.map ?? {};
+    const lib = flattenLib((await chrome.bookmarks.getTree()) as import("./sync").BNode[], map, meta);
+    const open = new Map((await chrome.tabs.query({})).map((t) => [normalizeUrl(t.url || ""), t.id!]));
+    const hits = libraryHits(msg.query ?? "", lib.pages, meta, 3).map((p) => ({
+      title: p.title, url: p.url, path: p.path, note: meta[p.sid]?.note, tabId: open.get(normalizeUrl(p.url)),
+    }));
+    sendResponse({ library: hits, saved: savedMarks(msg.urls ?? [], lib.pages) });
+  })().catch(() => sendResponse({ library: [], saved: {} }));
+  return true;
+});

@@ -27,6 +27,7 @@ import { find, flatRows, groupLine, mergeGroups, type FindRow, type FindSection,
 import { openUrl } from "./open";
 import type { Prepared } from "./libview";
 import { openGroup } from "./open";
+import { SERP_KEY, normalizeSerp } from "./serp-core";
 import { normalizeUrl } from "./library";
 import { cardOpen, initCard } from "./card";
 
@@ -579,6 +580,7 @@ function startSavedRename(folder: BNode): void {
 
 async function skinMenu(x: number, y: number): Promise<void> {
   const p = await loadPrefs();
+  const serp = normalizeSerp((await chrome.storage.local.get(SERP_KEY))[SERP_KEY]);
   openMenu(x, y, [
     { head: "Skin" },
     ...SKINS.map((s): MenuEntry => ({ label: SKIN_LABELS[s], checked: p.skin === s, action: () => void savePrefs({ ...p, skin: s }) })),
@@ -603,6 +605,12 @@ async function skinMenu(x: number, y: number): Promise<void> {
       icon: "folder",
       checked: mirrorOn,
       action: () => void chrome.storage.local.set({ [MIRROR_KEY]: { on: !mirrorOn } }),
+    },
+    {
+      label: "Strata look on DuckDuckGo",
+      icon: "search",
+      checked: !serp.off,
+      action: () => void chrome.storage.local.set({ [SERP_KEY]: { ...serp, off: !serp.off } }),
     },
     { label: "Sync bookmarks and groups…", icon: "reset", action: () => void chrome.runtime.openOptionsPage() },
   ], { onReturn: () => $("#skin").focus() });

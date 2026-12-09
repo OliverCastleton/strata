@@ -36,6 +36,14 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   stay the same in every Strata. Needs a Soros token with `browser:read,browser:write`. Syncs a few seconds after
   a change and every 5 minutes; the newest edit of a bookmark wins and deletions sync too. The first sync on a
   browser merges, matching bookmarks that already exist in the same folder instead of adding copies.
+- DuckDuckGo in the Strata look: results pages use the current skin's colours (through DuckDuckGo's own
+  documented settings in the address, plus a light stylesheet), with a "From your library" box for saved pages
+  that match the search (matched on this computer), "Saved in ..." chips, and a "⋯" menu per result to show a site
+  higher, lower or hide it (hidden results leave a one-line note to show them). "Tune" (bottom right) sets layout,
+  density, width, full addresses, icons, the library box and ads (DuckDuckGo's own ads setting only; ads are never
+  hidden with CSS), and turns the whole thing off ("Use DuckDuckGo's look", also in the palette menu). If
+  DuckDuckGo changes its page so results aren't recognised, Strata styles nothing and Tune says so. The selectors
+  are in `src/serp-selectors.ts`.
 
 Limits as an extension: the side panel's width is set by dragging its edge and
 it can't auto-expand on hover; Chromium's own tab strip stays visible. Both go
