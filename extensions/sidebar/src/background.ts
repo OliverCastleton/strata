@@ -21,6 +21,7 @@ import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
 import { startUiSync } from "../../shared/ui-sync";
 import { startBrowserTheme } from "./browser-theme";
+import { startOmnibox } from "./omnibox";
 
 startUiSync();
 startBrowserTheme();
@@ -489,6 +490,16 @@ chrome.runtime.onMessageExternal.addListener((msg: { type?: string; id?: string;
     })();
     return true;
   }
+});
+
+// Strata groups in the address bar's "Groups" section (needs Strata's omnibox patches; plain Chromium
+// ignores it). Enter switches to an open group or opens a saved one.
+startOmnibox({
+  load,
+  allTabs,
+  readLib: async () => (await readLibrary()).lib,
+  openSaved: (lib, folderId, windowId) => openGroup(folderNode(lib, folderId), windowId),
+  expand: (id) => update((s) => applyOps(s, [["toggleCollapsed", id]])),
 });
 
 // ---------------------------------------------------------------- workspaces (Chromium profiles)

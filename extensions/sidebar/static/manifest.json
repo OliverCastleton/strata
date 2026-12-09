@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Strata Sidebar",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Vertical tabs with nested groups, renamed tabs and saved groups, synced through Soros.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -15,7 +15,8 @@
     "sessions",
     "contextMenus",
     "activeTab",
-    "webNavigation"
+    "webNavigation",
+    "omnibox.directInput"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -69,6 +70,9 @@
     "save-page": {
       "description": "Save page to Strata library (Ctrl+D and the star in Strata)"
     }
+  },
+  "omnibox": {
+    "keyword": "@groups"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA89qWb84l8lNBQU5qgKB8rCptKEscT0+KzK3HS7AdR4U4BHFmOWtKAlealVr/zSlYzsEUumDfWTaxwM2YjcUDeYJI2Oa0QpazDsAx8o1/i1bvMJifKp8pe/NZCuXgxfMkrBOG5kdyvd4nhfeYFPtcXVpXFkYzqBHHvZ32OM2KGRAHqq95XxlzwDibQrdneO97kzz33ItPNp4vWeb1so8PGoGVu01CDeAns7G7inAHiMDyjyFT0m/wtx/0VYkFAFKZhAy5uFKKZmGteoYbnj3TXktwEIYIVfAdjokqPnQynZu9x2G2uq8BL7hIZCNDbLnOOdT6JNg6fGzKFTBYTTfI9wIDAQAB",
   "chrome_url_overrides": {

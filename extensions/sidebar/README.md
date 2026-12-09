@@ -62,6 +62,12 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   windows keep Chromium's bookmark bubble), and `Ctrl Shift A` opens the sidebar's search instead of Chromium's
   tab search. In plain Chromium those two keep their Chromium meaning; set any key at
   chrome://extensions/shortcuts.
+- Address bar (Strata only): typed text gets sections like the sidebar's search, each under a header:
+  the first row (what Enter opens), then "Open now" (up to 3), "Saved" (5), "Groups" (2), "History" (3)
+  and "Web" (1). Chromium does the sorting (`patches/strata/omnibox/sectioned-dropdown.patch`); this
+  extension supplies the Groups rows through `chrome.omnibox` ("omnibox.directInput", enabled by
+  `extension-suggestions.patch`). Enter on a group switches to it if it's open, else opens its saved pages.
+  Type `@groups` and a space to search only groups. Plain Chromium ignores all of this.
 
 Strata's tab bar is Chromium's own vertical tab strip (on by default in Strata, collapsed
 to icons and expanding on hover: `patches/strata/defaults/vertical-tabs.patch`). This

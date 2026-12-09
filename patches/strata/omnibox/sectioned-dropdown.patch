@@ -1,0 +1,160 @@
+--- a/components/omnibox/browser/autocomplete_controller.h
++++ b/components/omnibox/browser/autocomplete_controller.h
+@@ -452,6 +452,11 @@
+   // `UpdateResult()` helper. Calls multiple other helpers (see implementation).
+   void PostProcessMatches();
+ 
++  // Strata: `PostProcessMatches()` helper. Sorts typed-input suggestions into
++  // the sections of Strata's address bar (Open now, Saved, Groups, History,
++  // Web), each under a header, and caps each section.
++  void StrataSectionMatches();
++
+   // `UpdateResult()` helper. Returns whether the default match changed.
+   bool CheckWhetherDefaultMatchChanged(
+       std::optional<AutocompleteMatch> last_default_match,
+--- a/components/omnibox/browser/autocomplete_controller.cc
++++ b/components/omnibox/browser/autocomplete_controller.cc
+@@ -42,6 +42,7 @@
+ #include "base/trace_event/memory_dump_manager.h"
+ #include "build/android_buildflags.h"
+ #include "build/build_config.h"
++#include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/history_embeddings/core/history_embeddings_features.h"
+ #include "components/lens/lens_features.h"
+ #include "components/omnibox/browser/actions/contextual_search_action.h"
+@@ -1785,6 +1786,7 @@
+   UpdateKeywordDescriptions(&internal_result_);
+   UpdateAssociatedKeywords(&internal_result_);
+   AttachActions();
++  StrataSectionMatches();
+   UpdateSearchboxStats(&internal_result_);
+   UpdateShownInSession(&internal_result_);
+   UpdateTailSuggestPrefix(&internal_result_);
+@@ -1814,6 +1816,127 @@
+   }
+ }
+ 
++void AutocompleteController::StrataSectionMatches() {
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++  // Only the toolbar's address bar, only for typed text, and not while the
++  // input is scoped to a keyword or starter pack ("@tabs ...").
++  const auto page_classification = input_.current_page_classification();
++  if (input_.IsZeroSuggest() || input_.in_keyword_mode() ||
++      (!input_.text().empty() && input_.text()[0] == u'@') ||
++      page_classification == metrics::OmniboxEventProto::NTP_REALBOX ||
++      omnibox::IsLensSearchbox(page_classification) ||
++      omnibox::IsComposebox(page_classification) ||
++      internal_result_.matches_.size() < 2) {
++    return;
++  }
++
++  // Sections in display order. `kOther` (starter pack and other rare rows)
++  // has no header and sits right under the first row.
++  enum StrataSection : size_t {
++    kOther = 0,
++    kOpenNow,
++    kSaved,
++    kGroups,
++    kHistory,
++    kWeb,
++    kSectionCount
++  };
++  // Caps from design/spec/03-saving-and-finding.md. History is not in the
++  // spec; it keeps a few visited pages so nothing that used to show vanishes.
++  constexpr size_t kLimits[kSectionCount] = {2, 3, 5, 2, 3, 1};
++  constexpr size_t kMaxRows = 12;
++  const omnibox::GroupId kGroupIds[kSectionCount] = {
++      omnibox::GROUP_OTHER_NAVS,           omnibox::GROUP_MOBILE_OPEN_TABS,
++      omnibox::GROUP_MOBILE_BOOKMARKS,     omnibox::GROUP_UNSCOPED_EXTENSION_1,
++      omnibox::GROUP_MOBILE_HISTORY,       omnibox::GROUP_SEARCH};
++  const char* const kHeaders[kSectionCount] = {
++      "", "Open now", "Saved", "Groups", "History", "Web"};
++
++  bookmarks::BookmarkModel* bookmark_model =
++      provider_client_->GetBookmarkModel();
++  if (bookmark_model && !bookmark_model->loaded()) {
++    bookmark_model = nullptr;
++  }
++
++  auto section_of = [&](const AutocompleteMatch& match) -> StrataSection {
++    if (match.provider &&
++        match.provider->type() ==
++            AutocompleteProvider::Type::kUnscopedExtension) {
++      return kGroups;  // Strata groups, sent by the Strata sidebar.
++    }
++    if (AutocompleteMatch::IsStarterPackType(match.type) ||
++        AutocompleteMatch::IsFeaturedEnterpriseSearchType(match.type)) {
++      return kOther;
++    }
++    if (AutocompleteMatch::IsSearchType(match.type)) {
++      return kWeb;
++    }
++    if (match.has_tab_match.value_or(false)) {
++      return kOpenNow;
++    }
++    if (match.type == omnibox::AutocompleteMatchType::kBookmarkTitle ||
++        (bookmark_model && match.destination_url.is_valid() &&
++         bookmark_model->IsBookmarked(match.destination_url))) {
++      return kSaved;
++    }
++    return kHistory;
++  };
++
++  ACMatches& matches = internal_result_.matches_;
++  // The first row is what Enter opens (and what inline autocompletion shows),
++  // so it stays first and gets no header: it is the spec's "Go to" row.
++  // Pedal rows stay right under the row they belong to.
++  std::vector<ACMatches> buckets(kSectionCount);
++  std::vector<size_t> counts(kSectionCount, 0);
++  ACMatches result;
++  result.push_back(std::move(matches[0]));
++  result.back().suggestion_group_id.reset();
++  size_t rows = 1;
++  bool previous_kept = true;
++  StrataSection previous_section = kOther;
++  ACMatches* previous_bucket = &result;
++  for (size_t i = 1; i < matches.size(); ++i) {
++    AutocompleteMatch& match = matches[i];
++    if (match.type == omnibox::AutocompleteMatchType::kPedal) {
++      if (previous_kept) {
++        match.suggestion_group_id =
++            previous_bucket == &result
++                ? std::nullopt
++                : std::optional<omnibox::GroupId>(kGroupIds[previous_section]);
++        previous_bucket->push_back(std::move(match));
++      }
++      continue;
++    }
++    const StrataSection section = section_of(match);
++    previous_kept = counts[section] < kLimits[section] && rows < kMaxRows;
++    if (!previous_kept) {
++      continue;
++    }
++    ++counts[section];
++    ++rows;
++    match.suggestion_group_id = kGroupIds[section];
++    previous_section = section;
++    previous_bucket = &buckets[section];
++    buckets[section].push_back(std::move(match));
++  }
++  for (auto& bucket : buckets) {
++    for (auto& match : bucket) {
++      result.push_back(std::move(match));
++    }
++  }
++  matches = std::move(result);
++
++  for (size_t section = 0; section < kSectionCount; ++section) {
++    omnibox::GroupConfig& config =
++        internal_result_.suggestion_groups_map_[kGroupIds[section]];
++    config.set_header_text(kHeaders[section]);
++    config.set_section(omnibox::SECTION_DEFAULT);
++    config.set_render_type(omnibox::GroupConfig_RenderType_DEFAULT_VERTICAL);
++    config.set_side_type(omnibox::GroupConfig_SideType_DEFAULT_PRIMARY);
++  }
++#endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
++}
++
+ bool AutocompleteController::CheckWhetherDefaultMatchChanged(
+     std::optional<AutocompleteMatch> last_default_match,
+     const std::u16string& last_default_associated_keyword) {
