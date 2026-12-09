@@ -1,6 +1,7 @@
 // Runs a sync with the Soros server: chrome.bookmarks and the sidebar's saved groups on one side,
 // POST {server}/apps/browser/sync on the other. The rules are in sync.ts.
 
+import { normalizeWorkspaces, syncWorkspaceId, workspacesApi } from "./workspace";
 import { deleteSaved, putSaved, type SavedGroup } from "./model";
 import { load, update } from "./store";
 import { META_KEY, normalizeMeta, rekey, type MetaStore } from "./library";
@@ -116,23 +117,41 @@ async function run(): Promise<SyncResult> {
   return result;
 }
 
-async function post(cfg: SyncSettings, since: number, changes: Change[]): Promise<{ cursor: number; changes: Row[]; ignored: string[] }> {
+async function postTo(cfg: SyncSettings, since: number, changes: Change[], workspace: string): Promise<{ cursor: number; changes: Row[]; ignored: string[] }> {
   const device = cfg.device || "Strata";
   const res = await fetch(`${cfg.server}/apps/browser/sync`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token}` },
-    body: JSON.stringify({ device, since, changes }),
+    body: JSON.stringify(workspace ? { device, since, changes, workspace } : { device, since, changes }),
   });
   if (res.status === 401) throw new Error("Soros didn't accept the token");
   if (res.status === 403) throw new Error("the token needs the browser:read and browser:write scopes");
   if (res.status === 404) throw new Error("this Soros server has no browser sync yet (update Soros)");
   if (res.status === 422) throw new Unprocessable(await res.text().catch(() => ""));
   if (!res.ok) throw new Error(`Soros answered ${res.status}`);
-  return res.json();
+  const json = await res.json();
+  // An older Soros ignores "workspace" and would mix this workspace's library into the first one: stop
+  // before anything is pushed (the first call in a new workspace sends no changes).
+  if (workspace && json?.workspace !== workspace) throw new Error("this Soros server can't keep workspaces apart yet (update Soros)");
+  return json;
+}
+
+/** The library this profile syncs (see workspace.ts); "" without Strata's workspaces API. */
+async function syncWorkspace(): Promise<string> {
+  const api = workspacesApi();
+  if (!api) return "";
+  // Asked live, never from a stale note: syncing a new profile as "" would pull the first library into it.
+  const me = normalizeWorkspaces(await api.getWorkspaces()).find((w) => w.current);
+  if (!me) throw new Error("couldn't tell which workspace this is");
+  return syncWorkspaceId(me);
 }
 
 async function exchange(cfg: SyncSettings): Promise<SyncResult> {
   let state = await readState();
+  const ws = await syncWorkspace();
+  // A new workspace name means another library: start over as a first sync (which merges, never duplicates).
+  if ((state.workspace ?? "") !== ws) state = { ...state, cursor: 0, base: {}, workspace: ws };
+  const post = (c: SyncSettings, since: number, changes: Change[]) => postTo(c, since, changes, ws);
   const first = state.cursor === 0 && Object.keys(state.base).length === 0;
   let got = 0;
 

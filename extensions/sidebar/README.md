@@ -48,6 +48,12 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   DuckDuckGo changes its page so results aren't recognised, Strata styles nothing and Tune says so. The selectors
   are in `src/serp-selectors.ts`.
 
+- Workspaces (Strata builds): each workspace is a Chromium profile with its own windows, accounts, cookies and
+  library. The bar at the bottom of the sidebar switches between them and "+" creates one (it opens in a new
+  window); the header shows the current one. Sync keeps one library per workspace: the first profile keeps the
+  library it always had, and others are linked across computers by name ("Work" on the PC and "Work" on the
+  laptop share one). Needs a Soros server with workspace support; an older one gets a clear error instead of
+  mixing libraries. In plain Chromium the bar is hidden and sync works as before.
 - Keys: `Ctrl B` shows or hides the sidebar, `Alt S` opens it. In Strata (with its patches) `Ctrl D` and the
   star in the address bar save through Strata and show the save card in a popup under the toolbar (incognito
   windows keep Chromium's bookmark bubble), and `Ctrl Shift A` opens the sidebar's search instead of Chromium's

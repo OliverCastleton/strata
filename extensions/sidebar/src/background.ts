@@ -13,6 +13,7 @@ import { FIND_KEY, LIB_OP, type LibRequest } from "./libproto";
 import { META_KEY, normalizeMeta, normalizeUrl } from "./library";
 import { flattenLib, folderNode, pickupGroups } from "./libview";
 import { openGroup } from "./open";
+import { WORKSPACE_KEY, normalizeWorkspaces, syncWorkspaceId, workspacesApi } from "./workspace";
 import { HOME_ID } from "../../shared/ids";
 import { GOTO_KEY } from "./libproto";
 import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
@@ -489,3 +490,21 @@ chrome.runtime.onMessageExternal.addListener((msg: { type?: string; id?: string;
     return true;
   }
 });
+
+// ---------------------------------------------------------------- workspaces (Chromium profiles)
+
+/** Note which workspace this profile is, for sync (its library) and the sidebar header. */
+async function refreshWorkspace(): Promise<void> {
+  const api = workspacesApi();
+  if (!api) return;
+  const list = normalizeWorkspaces(await api.getWorkspaces().catch(() => []));
+  const me = list.find((w) => w.current);
+  if (!me) return;
+  const prev = (await chrome.storage.local.get(WORKSPACE_KEY))[WORKSPACE_KEY] as { sync?: string; name?: string } | undefined;
+  const sync = syncWorkspaceId(me);
+  if (prev?.sync === sync && prev?.name === me.name) return;
+  await chrome.storage.local.set({ [WORKSPACE_KEY]: { id: me.id, name: me.name, sync } });
+}
+chrome.runtime.onStartup.addListener(() => void refreshWorkspace());
+chrome.runtime.onInstalled.addListener(() => void refreshWorkspace());
+void refreshWorkspace();

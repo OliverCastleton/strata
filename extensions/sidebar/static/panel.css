@@ -121,3 +121,11 @@ img.st-fav { background: none; object-fit: contain; }
 .st-saved-chip[hidden] { display: none; }
 .st-find .st-two > span:first-child { font-size: var(--st-fs-md); color: var(--st-text); }
 .st-find .st-two > .st-sub { font-size: var(--st-fs-xs); }
+
+/* Workspaces: one Chromium profile each. */
+.st-spaces[hidden], #space-dot[hidden] { display: none; }
+.st-side-head .st-space-dot { flex: none; }
+.st-spaces { overflow-x: auto; scrollbar-width: none; }
+.st-space { min-width: 0; padding: 0 var(--st-space-3); }
+.st-space > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-space-new { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 var(--st-space-3); font: inherit; font-size: var(--st-fs-sm); background: var(--st-field); color: var(--st-text); border: var(--st-border-w) solid var(--st-focus); border-radius: var(--st-radius-sm); outline: 0; }

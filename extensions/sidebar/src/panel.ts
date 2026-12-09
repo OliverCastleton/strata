@@ -30,6 +30,7 @@ import { openGroup } from "./open";
 import { SERP_KEY, normalizeSerp } from "./serp-core";
 import { normalizeUrl } from "./library";
 import { cardOpen, initCard } from "./card";
+import { normalizeWorkspaces, workspaceColor, workspacesApi } from "./workspace";
 
 import { closeMenu, menuOpen, openMenu, type MenuEntry, type OpenOpts } from "./menu";
 import {
@@ -1682,6 +1683,7 @@ async function main(): Promise<void> {
   }
 
   setupFinder();
+  void setupWorkspaces();
   // Ctrl Shift A (with Strata's patch): focus the search, also when that key press just opened the sidebar.
   const focusFind = (raw: unknown) => {
     const v = raw as { at?: number; windowId?: number } | undefined;
@@ -1767,3 +1769,66 @@ async function main(): Promise<void> {
 }
 
 void main();
+
+// ---------------------------------------------------------------- workspaces
+
+/** Header name and the workspace bar (design/spec/01). Hidden unless Strata's workspaces API is there. */
+async function setupWorkspaces(): Promise<void> {
+  const api = workspacesApi();
+  if (!api) return;
+  const bar = $("#spaces");
+  const draw = async () => {
+    if (bar.querySelector(".st-space-new")) return; // typing a new name: leave it alone
+    const list = normalizeWorkspaces(await api.getWorkspaces().catch(() => []));
+    const me = list.find((w) => w.current);
+    if (!me) return;
+    const dot = $("#space-dot");
+    dot.hidden = false;
+    dot.className = `st-space-dot st-g-${workspaceColor(me.name)}`;
+    $("#side-title").textContent = me.name;
+    bar.hidden = false;
+    const add = h("button", { type: "button", className: "st-iconbtn", title: "New workspace", attrs: { "aria-label": "New workspace" } }, icon("plus", 14));
+    add.addEventListener("click", () => {
+      const input = h("input", { type: "text", className: "st-space-new", placeholder: "Workspace name", attrs: { maxlength: "40", "aria-label": "New workspace name" } });
+      bar.replaceChildren(input);
+      input.focus();
+      let done = false;
+      const finish = async (create: boolean) => {
+        if (done) return;
+        done = true;
+        const name = input.value.trim();
+        input.remove();
+        if (create && name) {
+          try {
+            await api.createWorkspace(name);
+            flash(`Opening ${name} in a new window`);
+          } catch (e) {
+            flash(e instanceof Error ? e.message : "Couldn't create the workspace");
+          }
+        }
+        void draw();
+      };
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") void finish(true);
+        else if (e.key === "Escape") void finish(false);
+      });
+      input.addEventListener("blur", () => void finish(false));
+    });
+    bar.replaceChildren(
+      ...list.map((w) => {
+        const b = h(
+          "button",
+          { type: "button", className: `st-space st-g-${workspaceColor(w.name)}`, title: w.current ? `${w.name} (this window)` : `Switch to ${w.name}`, attrs: { "aria-pressed": String(w.current) } },
+          h("span", { className: "st-space-dot" }),
+          h("span", { textContent: w.name }),
+        );
+        if (!w.current) b.addEventListener("click", () => void api.openWorkspace(w.id).catch(() => flash("Couldn't open that workspace")));
+        return b;
+      }),
+      add,
+    );
+  };
+  await draw();
+  // Profiles can be added or renamed in Chromium's own menu meanwhile.
+  addEventListener("focus", () => void draw());
+}

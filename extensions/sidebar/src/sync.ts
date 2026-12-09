@@ -48,6 +48,8 @@ export interface SyncState {
   /** "kind:id" -> when it changed locally, for changes not pushed yet. */
   dirty: Record<string, number>;
   last?: SyncResult;
+  /** The Soros workspace (library) this state belongs to; "" = the first one. */
+  workspace?: string;
 }
 
 export interface Item {
@@ -107,6 +109,7 @@ export function normalizeSyncState(raw: unknown): SyncState {
     map: obj(r.map) as Record<string, string>,
     dirty: obj(r.dirty) as Record<string, number>,
     last: r.last,
+    workspace: typeof r.workspace === "string" ? r.workspace : "",
   };
 }
 

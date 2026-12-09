@@ -8,3 +8,4 @@ strata/branding/rebrand-strings.patch
 strata/theme/browser-theme-api.patch
 strata/keys/strata-keys.patch
 strata/keys/save-through-strata.patch
+strata/workspaces/workspaces-api.patch
