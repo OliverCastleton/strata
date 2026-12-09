@@ -10,7 +10,12 @@
   <style>
     html, body { height: 100%; }
     body { background: var(--st-page); }
-    .st-blocked p { max-width: 440px; color: var(--st-text-2); }
+    .st-blocked p { max-width: 440px; color: var(--st-text-2); font-size: var(--st-fs-lg); margin: 0; }
+    .st-blocked p b { color: var(--st-text); font-weight: 700; }
+    .st-blocked h1 { margin: 0; }
+    .st-blocked .st-timer { font-size: var(--st-fs-3xl); }
+    #opens { color: var(--st-text-3); font-size: var(--st-fs-md); margin-top: calc(-1 * var(--st-space-3)); }
+    #back { height: 34px; padding: 0 var(--st-space-6); font-size: var(--st-fs-md); gap: var(--st-space-3); }
     #mark { color: var(--st-accent-text); }
     details { width: min(380px, 100%); text-align: left; }
     summary { cursor: pointer; color: var(--st-text-3); text-align: center; list-style: none; }
@@ -27,7 +32,8 @@
     </div>
     <span class="st-timer" id="timer" hidden></span>
     <div class="st-strata" id="strata" role="img" hidden></div>
-    <button type="button" class="st-btn st-btn-primary" id="back">Leave</button>
+    <span id="opens" hidden></span>
+    <button type="button" class="st-btn st-btn-primary" id="back"><span id="back-icon" style="display:flex"></span>Leave</button>
     <details id="more" hidden>
       <summary>I need more time</summary>
       <form id="more-form" class="so-stack">

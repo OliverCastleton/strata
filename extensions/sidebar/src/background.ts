@@ -5,13 +5,16 @@ import { assignTab, createGroup, forgetTab, noteUrl, pruneClosed, reconcile, ren
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
 import { allTabs, load, newId, update } from "./store";
 import { MIRROR_KEY, MIRROR_MAP_KEY, QUIET, adopt, groupEditedNatively, normalizeMirror, pathOf, plan, tabMovedNatively, type MirrorMap, type NTab } from "./mirror";
-import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
+import { canon, SYNC_KEY, SYNC_NOW, SYNC_STATE_KEY } from "./sync";
 import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syncNow } from "./sync-worker";
 import { SAVE_GROUP, forgetIndex, markLoad, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
 import { handleLibOp, saveWithCard, thumbsGc } from "./lib-ops";
 import { FIND_KEY, LIB_OP, type LibRequest } from "./libproto";
 import { META_KEY, normalizeMeta, normalizeUrl } from "./library";
-import { flattenLib } from "./libview";
+import { flattenLib, folderNode, pickupGroups } from "./libview";
+import { openGroup } from "./open";
+import { HOME_ID } from "../../shared/ids";
+import { GOTO_KEY } from "./libproto";
 import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
@@ -433,9 +436,9 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; query?: string; urls
   }
   if (msg?.type !== SERP_MATCH || !sender.tab || !/^https:\/\/duckduckgo\.com\//.test(sender.url ?? "")) return false;
   void (async () => {
-    const got = await chrome.storage.local.get([META_KEY, "strata.sync.state"]);
+    const got = await chrome.storage.local.get([META_KEY, SYNC_STATE_KEY]);
     const meta = normalizeMeta(got[META_KEY]);
-    const map = (got["strata.sync.state"] as { map?: Record<string, string> } | undefined)?.map ?? {};
+    const map = (got[SYNC_STATE_KEY] as { map?: Record<string, string> } | undefined)?.map ?? {};
     const lib = flattenLib((await chrome.bookmarks.getTree()) as import("./sync").BNode[], map, meta);
     const open = new Map((await chrome.tabs.query({})).map((t) => [normalizeUrl(t.url || ""), t.id!]));
     const hits = libraryHits(msg.query ?? "", lib.pages, meta, 3).map((p) => ({
@@ -444,4 +447,40 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; query?: string; urls
     sendResponse({ library: hits, saved: savedMarks(msg.urls ?? [], lib.pages) });
   })().catch(() => sendResponse({ library: [], saved: {} }));
   return true;
+});
+
+// ---------------------------------------------------------------- new tab (design/spec/07)
+
+// Strata Home asks for "Pick up where you left off". Only Strata Home (fixed id) is answered, and only with
+// what its cards show: group name, page count and colour.
+async function readLibrary() {
+  const got = await chrome.storage.local.get([META_KEY, SYNC_STATE_KEY]);
+  const meta = normalizeMeta(got[META_KEY]);
+  const map = (got[SYNC_STATE_KEY] as { map?: Record<string, string> } | undefined)?.map ?? {};
+  return { lib: flattenLib((await chrome.bookmarks.getTree()) as never, map, meta), meta };
+}
+
+chrome.runtime.onMessageExternal.addListener((msg: { type?: string; id?: string; all?: boolean; tabId?: number }, sender, reply) => {
+  if (sender.id !== HOME_ID || !msg || typeof msg !== "object") return;
+  if (msg.type === "strata.pickup") {
+    void readLibrary().then(({ lib, meta }) => reply({ groups: pickupGroups(lib, meta) }), () => reply({ groups: [] }));
+    return true;
+  }
+  if (msg.type === "strata.pickup.open" && typeof msg.id === "string") {
+    const id = msg.id;
+    void (async () => {
+      const { lib } = await readLibrary();
+      if (!lib.byId.has(id)) return reply(false);
+      const tab = typeof msg.tabId === "number" ? await chrome.tabs.get(msg.tabId).catch(() => undefined) : undefined;
+      if (msg.all) {
+        if (tab?.windowId !== undefined) await openGroup(folderNode(lib, id), tab.windowId);
+      } else {
+        // Open the library at that group, in the new tab it was clicked from.
+        await chrome.storage.session.set({ [GOTO_KEY]: { id, at: Date.now() } });
+        if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: chrome.runtime.getURL("library.html") });
+      }
+      reply(true);
+    })();
+    return true;
+  }
 });

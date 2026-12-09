@@ -42,7 +42,7 @@
         </div>
         <span class="st-muted" id="now-detail"></span>
         <div class="st-strata" id="strata" role="img" hidden></div>
-        <div class="so-btns"><button type="button" class="st-btn st-btn-quiet" id="stop">End</button></div>
+        <div class="so-btns so-end"><button type="button" class="st-btn" id="stop">End session</button></div>
       </section>
       <section class="st-list" id="blocked-list" hidden></section>
       <section class="so-stack" id="start">
@@ -55,6 +55,10 @@
         </div>
         <label class="so-check"><input type="checkbox" id="block" checked> Block distractions</label>
         <div id="error" class="so-bad"></div>
+      </section>
+      <section class="st-list" id="today" hidden>
+        <div class="st-label" style="padding:0">Today</div>
+        <div class="st-row"><span class="st-grow">On task</span><span class="st-mono st-muted" id="today-on"></span></div>
       </section>
       <section class="st-list">
         <div class="st-label" style="padding:0">Limits today</div>

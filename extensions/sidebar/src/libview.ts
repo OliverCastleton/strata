@@ -507,3 +507,31 @@ export function folderNode(lib: Lib, id: string): SavedNode {
     children: kids.filter((k): k is LibFolder => !isPage(k)).map((k) => folderNode(lib, k.id)),
   };
 }
+
+// ---------------------------------------------------------------- new tab: "Pick up where you left off"
+
+/** What the new tab page may see of one library group (design/spec/07): nothing more than the card shows. */
+export interface Pickup {
+  id: string;
+  name: string;
+  /** Pages in the group and its subgroups. */
+  count: number;
+  color: Color;
+}
+
+/**
+ * The library groups used most recently: groups that hold pages themselves, ranked by the latest time one of
+ * those pages was opened (Strata's own record, then Chromium's), or saved. Archived groups are left out.
+ */
+export function pickupGroups(lib: Lib, meta: MetaStore, limit = 4): Pickup[] {
+  const seen = (p: LibPage) => Math.max(meta[p.sid]?.lastOpenedAt ?? 0, p.dateLastUsed ?? 0, p.dateAdded ?? 0);
+  const ranked: { f: LibFolder; at: number }[] = [];
+  for (const f of lib.folders) {
+    if (f.archived) continue;
+    const direct = (lib.kids.get(f.id) ?? []).filter(isPage);
+    if (!direct.length) continue;
+    ranked.push({ f, at: Math.max(...direct.map(seen)) });
+  }
+  ranked.sort((a, b) => b.at - a.at);
+  return ranked.slice(0, limit).map(({ f }) => ({ id: f.id, name: f.title, count: pagesUnder(lib, f.id).length, color: f.color }));
+}

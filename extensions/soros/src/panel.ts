@@ -119,6 +119,15 @@ async function loadTime(): Promise<void> {
   );
 }
 
+/** Focus pane "Today": minutes on task, when the token can read time (time:read). Hidden otherwise. */
+async function loadToday(): Promise<void> {
+  if (!configured) return;
+  const rep = await ask<Fetched<Report>>({ type: "report" });
+  const on = rep.ok ? rep.data.totals.on_task_minutes : undefined;
+  $("today").hidden = !on;
+  if (on) $("today-on").textContent = dur(on);
+}
+
 // ---------------------------------------------------------------- assistant
 
 let history: ChatTurn[] = [];
@@ -191,6 +200,7 @@ async function main(): Promise<void> {
     configured = st.configured;
     if (tab === "focus") render(st);
   });
+  void loadToday();
   setInterval(() => {
     if (tab === "focus") void refresh();
   }, 60_000);

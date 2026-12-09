@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DAY, type MetaStore } from "../src/library";
 import {
-  UndoStack, canSave, columnItems, flattenLib, fold, groupProfiles, matchRank, openedText, parsePath, reasonText, resolvePath,
+  UndoStack, canSave, columnItems, flattenLib, fold, groupProfiles, matchRank, openedText, parsePath, pickupGroups, reasonText, resolvePath,
   searchPages, suggestGroup, tidyPages, tidyQueue, tidyReason, type TidyPage,
 } from "../src/libview";
 import type { BNode } from "../src/sync";
@@ -211,5 +211,29 @@ describe("UndoStack", () => {
     for (let i = 0; i < 25; i++) u.push(i);
     expect(u.size).toBe(20);
     expect(u.pop()).toBe(24);
+  });
+});
+
+describe("pick up where you left off", () => {
+  const t = tree([], [
+    folder("g1", "Trip", [page("p1", "Trains", "https://rail.example/", { dateAdded: 10 }), folder("g2", "Lodging", [page("p2", "Hostel", "https://stay.example/", { dateAdded: 20 })])]),
+    folder("g3", "Thesis", [page("p3", "Stats", "https://stats.example/", { dateAdded: 5 })]),
+    folder("g4", "Empty", []),
+    folder("ar", "Archive", [folder("g5", "Old", [page("p5", "Old", "https://old.example/", { dateAdded: 99 })])]),
+  ]);
+  const map = ids(t);
+  it("ranks groups with pages by their latest opened or saved page, skips empty and archived groups", () => {
+    const meta: MetaStore = { sar: { role: "archive" } };
+    const lib = flattenLib(t, map, meta);
+    expect(pickupGroups(lib, meta).map((g) => [g.name, g.count])).toEqual([["Lodging", 1], ["Trip", 2], ["Thesis", 1]]);
+  });
+  it("uses Strata's opened time and stops at the limit", () => {
+    const meta: MetaStore = { sar: { role: "archive" }, sp3: { lastOpenedAt: 1000 } };
+    const lib = flattenLib(t, map, meta);
+    expect(pickupGroups(lib, meta, 2).map((g) => g.name)).toEqual(["Thesis", "Lodging"]);
+  });
+  it("shares only id, name, count and colour", () => {
+    const lib = flattenLib(t, map, {});
+    expect(Object.keys(pickupGroups(lib, {})[0]).sort()).toEqual(["color", "count", "id", "name"]);
   });
 });

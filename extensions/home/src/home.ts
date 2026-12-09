@@ -13,9 +13,15 @@ export interface HomePrefs {
   /** Top-site URLs hidden from the tiles. */
   hidden: string[];
   clock24: boolean;
+  /** "Good evening" under the clock, with the name if one was typed (stored only on this machine). */
+  greeting: boolean;
+  name: string;
+  /** "Pick up where you left off" (from Strata Sidebar) and the focus line (from Soros for Strata). */
+  pickup: boolean;
+  focus: boolean;
 }
 
-export const DEFAULT_HOME: HomePrefs = { engine: "duckduckgo", hidden: [], clock24: true };
+export const DEFAULT_HOME: HomePrefs = { engine: "duckduckgo", hidden: [], clock24: true, greeting: true, name: "", pickup: true, focus: true };
 
 export function normalizeHome(raw: unknown): HomePrefs {
   const r = (raw ?? {}) as Partial<HomePrefs>;
@@ -23,7 +29,29 @@ export function normalizeHome(raw: unknown): HomePrefs {
     engine: r.engine && r.engine in ENGINES ? r.engine : DEFAULT_HOME.engine,
     hidden: Array.isArray(r.hidden) ? r.hidden.filter((x): x is string => typeof x === "string").slice(0, 200) : [],
     clock24: typeof r.clock24 === "boolean" ? r.clock24 : DEFAULT_HOME.clock24,
+    greeting: typeof r.greeting === "boolean" ? r.greeting : DEFAULT_HOME.greeting,
+    name: typeof r.name === "string" ? r.name.trim().slice(0, 40) : "",
+    pickup: typeof r.pickup === "boolean" ? r.pickup : DEFAULT_HOME.pickup,
+    focus: typeof r.focus === "boolean" ? r.focus : DEFAULT_HOME.focus,
   };
+}
+
+/** "Good morning" (5–12), "Good afternoon" (12–18), "Good evening" (otherwise), with ", name" if set. */
+export function greetingText(now: Date, name: string): string {
+  const hr = now.getHours();
+  const part = hr >= 5 && hr < 12 ? "morning" : hr >= 12 && hr < 18 ? "afternoon" : "evening";
+  return `Good ${part}${name.trim() ? `, ${name.trim()}` : ""}`;
+}
+
+/** The focus line under the cards: what is running, or minutes on task today. */
+export function focusLine(f: { now: { name: string; until: number | null } | null; onTaskMinutes: number | null }, nowMs: number): string {
+  if (f.now?.until) return `Focusing on ${f.now.name} · ${Math.max(1, Math.ceil((f.now.until - nowMs) / 60000))} min left`;
+  if (f.now) return `Now: ${f.now.name}`;
+  if (f.onTaskMinutes) {
+    const h = Math.floor(f.onTaskMinutes / 60), m = Math.round(f.onTaskMinutes % 60);
+    return `On task today · ${h ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`}`;
+  }
+  return "Nothing focused on yet today";
 }
 
 /**

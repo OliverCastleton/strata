@@ -13,18 +13,28 @@
   <main class="st-ntp">
     <div class="ho-time">
       <div class="st-clock" id="clock">--:--</div>
+      <h1 class="ho-greet" id="greet" hidden></h1>
+      <input class="ho-greet-edit" id="greet-edit" type="text" maxlength="40" placeholder="Your name (only on this computer)" aria-label="Your name in the greeting" hidden>
       <div class="st-muted" id="date"></div>
     </div>
     <form class="st-hero-search" id="search" role="search">
       <span id="search-icon"></span>
       <input id="q" type="text" autocomplete="off" spellcheck="false" aria-label="Search or type an address" autofocus>
-      <span class="st-kbd" id="engine"></span>
+      <span class="st-chip" id="engine"></span>
     </form>
     <nav class="st-tiles" id="tiles" aria-label="Top sites"></nav>
+    <section class="ho-closed" id="pickup-box" hidden>
+      <div class="st-label">Pick up where you left off</div>
+      <div class="st-cards" id="pickup"></div>
+    </section>
     <section class="ho-closed" id="closed-box" hidden>
       <div class="st-label">Recently closed</div>
       <div class="st-cards" id="closed"></div>
     </section>
+    <div class="ho-focus" id="focus-box" hidden>
+      <span class="st-muted" id="focus-text"></span>
+      <button type="button" class="st-btn st-btn-primary" id="focus-start"></button>
+    </div>
   </main>
   <script type="module" src="newtab.js"></script>
 </body>
