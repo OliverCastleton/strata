@@ -8,6 +8,9 @@ import { decide, dur, type Decision, type Policy } from "./policy";
 import { browserName, IDLE_S, siteOf, step, batch, type Stretch, type TrackState } from "./tracking";
 import type { Fetched, Msg, Status } from "./messages";
 import { HOME_ID } from "../../shared/ids";
+import { startUiSync } from "../../shared/ui-sync";
+
+startUiSync();
 
 const NAME = browserName(navigator.userAgent, (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands);
 const nowS = () => Math.floor(Date.now() / 1000);

@@ -5,6 +5,9 @@
 
 import { YT_KEY, normalizeYt } from "./yt";
 import { NOW_KEY, QUEUE_KEY, follow, step, watchUrl, type NowPlaying, type Queue, type ToBackground, type ToPlayer } from "./player";
+import { startUiSync } from "../../shared/ui-sync";
+
+startUiSync();
 
 // ---------------------------------------------------------------- settings
 

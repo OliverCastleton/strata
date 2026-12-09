@@ -10,8 +10,10 @@ if [ "$version" != "$win_version" ]; then
   exit 1
 fi
 dest="$root/tests/fixtures/src"
-grep -h '^+++ b/' "$root"/patches/strata/*/*.patch | sed 's|^+++ b/||' | sort -u | while read -r f; do
+# Files a patch creates (--- /dev/null) have no pristine copy to fetch.
+awk '/^--- /{new=($2=="/dev/null")} /^\+\+\+ b\//{if(!new){sub(/^\+\+\+ b\//,"");print}}' \
+  "$root"/patches/strata/*/*.patch | sort -u | while read -r f; do
   mkdir -p "$dest/$(dirname "$f")"
-  curl -fsSL "https://chromium.googlesource.com/chromium/src/+/refs/tags/$version/$f?format=TEXT" | base64 -d > "$dest/$f"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://chromium.googlesource.com/chromium/src/+/refs/tags/$version/$f?format=TEXT" | base64 -d > "$dest/$f"
   echo "fetched $f"
 done

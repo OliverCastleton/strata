@@ -4,5 +4,7 @@
 strata/branding/product-name.patch
 strata/branding/linux-user-data-dir.patch
 strata/branding/windows-install-modes.patch
+strata/branding/rebrand-strings.patch
+strata/theme/browser-theme-api.patch
 strata/keys/strata-keys.patch
 strata/keys/save-through-strata.patch

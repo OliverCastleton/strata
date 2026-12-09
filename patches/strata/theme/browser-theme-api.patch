@@ -1,0 +1,193 @@
+--- a/chrome/browser/extensions/api/BUILD.gn
++++ b/chrome/browser/extensions/api/BUILD.gn
+@@ -53,6 +53,7 @@ group("api_implementations") {
+     "//chrome/browser/extensions/api/runtime",
+     "//chrome/browser/extensions/api/search",
+     "//chrome/browser/extensions/api/side_panel",
++    "//chrome/browser/extensions/api/strata",
+     "//chrome/browser/extensions/api/tab_capture",
+     "//chrome/browser/extensions/api/tab_groups",
+     "//chrome/browser/extensions/api/web_navigation",
+--- /dev/null
++++ b/chrome/browser/extensions/api/strata/BUILD.gn
+@@ -0,0 +1,25 @@
++# Copyright 2026 Strata
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("//extensions/buildflags/buildflags.gni")
++
++assert(enable_extensions_core)
++
++source_set("strata") {
++  sources = [
++    "strata_api.cc",
++    "strata_api.h",
++  ]
++
++  public_deps = [ "//extensions/browser" ]
++
++  deps = [
++    "//base",
++    "//chrome/browser/profiles:profile",
++    "//chrome/browser/themes",
++    "//chrome/common/extensions/api",
++    "//skia",
++    "//ui/base/mojom",
++  ]
++}
+--- /dev/null
++++ b/chrome/browser/extensions/api/strata/strata_api.cc
+@@ -0,0 +1,61 @@
++// Copyright 2026 Strata
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/extensions/api/strata/strata_api.h"
++
++#include <optional>
++
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/themes/theme_service.h"
++#include "chrome/browser/themes/theme_service_factory.h"
++#include "chrome/common/extensions/api/strata.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "ui/base/mojom/themes.mojom.h"
++
++namespace extensions {
++
++namespace strata = api::strata;
++
++ExtensionFunction::ResponseAction StrataSetBrowserThemeFunction::Run() {
++  std::optional<strata::SetBrowserTheme::Params> params =
++      strata::SetBrowserTheme::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++
++  const int rgb = params->theme.color;
++  if (rgb < 0 || rgb > 0xFFFFFF) {
++    return RespondNow(Error("color must be 0xRRGGBB"));
++  }
++
++  ThemeService* themes = ThemeServiceFactory::GetForProfile(
++      Profile::FromBrowserContext(browser_context())->GetOriginalProfile());
++  if (!themes) {
++    return RespondNow(Error("No theme service for this profile"));
++  }
++
++  ui::mojom::BrowserColorVariant variant =
++      ui::mojom::BrowserColorVariant::kTonalSpot;
++  if (params->theme.variant == strata::ColorVariant::kNeutral) {
++    variant = ui::mojom::BrowserColorVariant::kNeutral;
++  } else if (params->theme.variant == strata::ColorVariant::kVibrant) {
++    variant = ui::mojom::BrowserColorVariant::kVibrant;
++  } else if (params->theme.variant == strata::ColorVariant::kExpressive) {
++    variant = ui::mojom::BrowserColorVariant::kExpressive;
++  }
++
++  ThemeService::BrowserColorScheme scheme =
++      ThemeService::BrowserColorScheme::kSystem;
++  if (params->theme.color_scheme == strata::ColorScheme::kLight) {
++    scheme = ThemeService::BrowserColorScheme::kLight;
++  } else if (params->theme.color_scheme == strata::ColorScheme::kDark) {
++    scheme = ThemeService::BrowserColorScheme::kDark;
++  }
++
++  themes->SetUserColorAndBrowserColorVariant(
++      SkColorSetRGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF),
++      variant);
++  themes->SetBrowserColorScheme(scheme);
++  return RespondNow(NoArguments());
++}
++
++}  // namespace extensions
+--- /dev/null
++++ b/chrome/browser/extensions/api/strata/strata_api.h
+@@ -0,0 +1,25 @@
++// Copyright 2026 Strata
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
++#define CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
++
++#include "extensions/browser/extension_function.h"
++
++namespace extensions {
++
++class StrataSetBrowserThemeFunction : public ExtensionFunction {
++ public:
++  // UNKNOWN: a Strata-only function has no slot in upstream's histogram enum.
++  DECLARE_EXTENSION_FUNCTION("strata.setBrowserTheme", UNKNOWN)
++  StrataSetBrowserThemeFunction() = default;
++
++ private:
++  ~StrataSetBrowserThemeFunction() override = default;
++  ResponseAction Run() override;
++};
++
++}  // namespace extensions
++
++#endif  // CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
+--- a/chrome/common/extensions/api/_api_features.json
++++ b/chrome/common/extensions/api/_api_features.json
+@@ -803,6 +803,16 @@
+     "dependencies": ["permission:sidePanel"],
+     "contexts": ["privileged_extension"]
+   },
++  "strata": {
++    "channel": "stable",
++    "contexts": ["privileged_extension"],
++    "extension_types": ["extension"],
++    "allowlist": [
++      "F61BD874324C1266902AE695383E07C3B337E004",  // Strata Sidebar
++      "F67A284ABD56DEC42077A77598BDD4F7DEBD2E70",  // Strata Home
++      "85386ED1392715B632B1F98C7C05C84663FD5DC9"   // Soros for Strata
++    ]
++  },
+   "systemPrivate": {
+     "dependencies": ["permission:systemPrivate"],
+     "contexts": ["privileged_extension"]
+--- a/chrome/common/extensions/api/api_sources.gni
++++ b/chrome/common/extensions/api/api_sources.gni
+@@ -37,6 +37,7 @@ schema_sources_ = [
+   "search.idl",
+   "sessions.json",
+   "side_panel.idl",
++  "strata.idl",
+   "tab_capture.idl",
+   "tab_groups.json",
+   "tabs.json",
+--- /dev/null
++++ b/chrome/common/extensions/api/strata.idl
+@@ -0,0 +1,31 @@
++// Copyright 2026 Strata
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Strata-only API for Strata's bundled extensions (allowlisted by id in
++// _api_features.json): lets the skin picker theme the browser's own frame,
++// tab strip and toolbar.
++namespace strata {
++  // Light, dark, or follow the operating system.
++  enum ColorScheme { system, light, dark };
++
++  // How strongly the browser's palette is tinted by |color|.
++  enum ColorVariant { tonal_spot, neutral, vibrant, expressive };
++
++  dictionary BrowserTheme {
++    // Seed color as 0xRRGGBB. The browser derives its whole palette from it.
++    long color;
++    ColorScheme colorScheme;
++    ColorVariant? variant;
++  };
++
++  callback VoidCallback = void();
++
++  interface Functions {
++    // Sets the browser's color theme, replacing any installed theme.
++    // |callback|: Returns a Promise which resolves once the theme is applied.
++    static void setBrowserTheme(
++        BrowserTheme theme,
++        optional VoidCallback callback);
++  };
++};

@@ -2,6 +2,8 @@
 // preferences, and the kit's line icons. The CSS and fonts come from
 // design/ and are copied into each extension's dist/kit/ by build.mjs.
 
+import { UI_KEY, broadcastPrefs } from "./ui-sync";
+
 export const SKINS = ["dune", "basalt", "slate", "mica"] as const;
 export type Skin = (typeof SKINS)[number];
 export const THEMES = ["system", "dark", "light"] as const;
@@ -24,7 +26,7 @@ export interface UiPrefs {
   theme: ThemePref;
 }
 
-const KEY = "strata.ui";
+const KEY = UI_KEY;
 export const DEFAULT_PREFS: UiPrefs = { skin: "dune", theme: "system" };
 
 export function normalizePrefs(raw: unknown): UiPrefs {
@@ -40,8 +42,11 @@ export async function loadPrefs(): Promise<UiPrefs> {
   return normalizePrefs(got[KEY]);
 }
 
+/** Save the skin/theme here and in the other Strata extensions. */
 export async function savePrefs(p: UiPrefs): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: normalizePrefs(p) });
+  const raw = { ...normalizePrefs(p), updatedAt: Date.now() };
+  await chrome.storage.local.set({ [KEY]: raw });
+  await broadcastPrefs(raw);
 }
 
 export function resolveTheme(pref: ThemePref, systemDark: boolean): "dark" | "light" {

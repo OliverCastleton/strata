@@ -18,6 +18,11 @@ import { GOTO_KEY } from "./libproto";
 import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
+import { startUiSync } from "../../shared/ui-sync";
+import { startBrowserTheme } from "./browser-theme";
+
+startUiSync();
+startBrowserTheme();
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
