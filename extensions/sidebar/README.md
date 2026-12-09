@@ -45,9 +45,15 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   DuckDuckGo changes its page so results aren't recognised, Strata styles nothing and Tune says so. The selectors
   are in `src/serp-selectors.ts`.
 
+- Keys: `Ctrl B` shows or hides the sidebar, `Alt S` opens it. In Strata (with its patches) `Ctrl D` and the
+  star in the address bar save through Strata and show the save card in a popup under the toolbar (incognito
+  windows keep Chromium's bookmark bubble), and `Ctrl Shift A` opens the sidebar's search instead of Chromium's
+  tab search. In plain Chromium those two keep their Chromium meaning; set any key at
+  chrome://extensions/shortcuts.
+
 Limits as an extension: the side panel's width is set by dragging its edge and
-it can't auto-expand on hover; Chromium's own tab strip stays visible. Both go
-away when the sidebar moves into Strata itself.
+it can't auto-expand on hover. Strata uses Chromium's own vertical tabs (collapsed
+to icons, expanding on hover, or horizontal from the tab strip's menu) next to it.
 
 ## Install
 

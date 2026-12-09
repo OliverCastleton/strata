@@ -366,7 +366,7 @@ export async function handleLibOp(req: LibRequest): Promise<LibResponse> {
 /** Save and show the card: used by the page menu, the command and the sidebar's tab menu. */
 export async function saveWithCard(req: Extract<LibRequest, { op: "save" }>): Promise<LibResponse> {
   const res = await save(req);
-  if (res.ok && res.card) await chrome.storage.session.set({ [CARD_KEY]: res.card });
-  else await chrome.storage.session.set({ [CARD_KEY]: { at: Date.now(), error: res.error ?? "Couldn't save", windowId: req.windowId } });
+  if (res.ok && res.card) await chrome.storage.session.set({ [CARD_KEY]: { ...res.card, place: req.place } });
+  else await chrome.storage.session.set({ [CARD_KEY]: { at: Date.now(), error: res.error ?? "Couldn't save", windowId: req.windowId, place: req.place } });
   return res;
 }

@@ -9,6 +9,8 @@ export const LIB_OP = "strata.library.op";
 export const CARD_KEY = "strata.library.card";
 /** chrome.storage.session: where the library page should go when it opens or is switched to. */
 export const GOTO_KEY = "strata.library.goto";
+/** chrome.storage.session: Ctrl Shift A asks the sidebar to focus its search ({at, windowId}). */
+export const FIND_KEY = "strata.finder.focus";
 /** chrome.storage.local: stable ids of recently used destination groups, newest first. */
 export const RECENT_KEY = "strata.library.recent";
 /** chrome.storage.local: library page view ("layers" | "list"). */
@@ -35,7 +37,7 @@ export interface Place {
 }
 
 export type LibRequest =
-  | { op: "save"; tabId?: number; url?: string; title?: string; capture?: boolean; dest?: Dest; windowId?: number; card?: boolean }
+  | { op: "save"; tabId?: number; url?: string; title?: string; capture?: boolean; dest?: Dest; windowId?: number; card?: boolean; place?: CardPlace }
   | { op: "move"; ids: string[]; dest: Dest; index?: number }
   | { op: "place"; places: Place[] }
   | { op: "archive"; ids: string[] }
@@ -46,8 +48,12 @@ export type LibRequest =
   | { op: "meta"; sid: string; patch: { [K in keyof Meta]?: Meta[K] | null } }
   | { op: "folder"; dest: Dest; title?: string; color?: Color };
 
+/** Where a save card shows: the sidebar, or the popup under the toolbar (Ctrl D and the star, with the patch). */
+export type CardPlace = "panel" | "popup";
+
 export interface SaveCard {
   at: number;
+  place?: CardPlace;
   id: string;
   sid: string;
   title: string;
@@ -65,7 +71,7 @@ export interface SaveCard {
 }
 
 /** What the sidebar shows: a card, or why nothing could be saved. */
-export type CardState = SaveCard | { at: number; error: string; windowId?: number };
+export type CardState = SaveCard | { at: number; error: string; windowId?: number; place?: CardPlace };
 
 export interface LibResponse {
   ok: boolean;

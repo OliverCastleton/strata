@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-skin="dune" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Save to Strata</title>
+  <link rel="stylesheet" href="kit/css/strata-fonts.css">
+  <link rel="stylesheet" href="kit/css/strata-tokens.css">
+  <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="kit/css/strata-library.css">
+  <link rel="stylesheet" href="panel.css">
+  <style>
+    /* The popup is sized by its content: the card at the spec's 360 px width. */
+    html, body { margin: 0; background: var(--st-raised); }
+    body { width: 360px; min-height: 120px; }
+    .st-save-slot { padding: 0; }
+    .st-save.st-save-side { border: 0; border-radius: 0; box-shadow: none; animation: none; }
+  </style>
+</head>
+<body>
+  <div class="st-save-slot" id="card" hidden></div>
+  <div class="st-flash" id="flash" role="status"></div>
+  <script type="module" src="card-popup.js"></script>
+</body>
+</html>

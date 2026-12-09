@@ -4,7 +4,7 @@
 
 import { META_KEY, normalizeMeta } from "./library";
 import { flattenLib, fold, groupPaths, parsePath, type Lib } from "./libview";
-import { CARD_KEY, RECENT_KEY, libOp, type CardState, type Dest, type SaveCard } from "./libproto";
+import { CARD_KEY, RECENT_KEY, libOp, type CardPlace, type CardState, type Dest, type SaveCard } from "./libproto";
 import { SYNC_STATE_KEY, type BNode } from "./sync";
 import type { Color } from "./model";
 import { h, icon } from "../../shared/ui";
@@ -12,6 +12,10 @@ import { h, icon } from "../../shared/ui";
 interface Deps {
   windowId: () => number;
   flash: (text: string, undo?: () => void) => void;
+  /** Which cards this page shows (default: the sidebar's). */
+  place?: CardPlace;
+  /** Called when the card closes (the popup closes itself). */
+  closed?: () => void;
 }
 
 let deps: Deps;
@@ -48,10 +52,13 @@ export function cardOpen(): boolean {
 }
 
 function show(c: CardState | undefined): void {
+  if (c && (c.place ?? "panel") !== (deps.place ?? "panel")) return;
   if (!c) {
+    const was = !!current;
     current = null;
     box().replaceChildren();
     box().hidden = true;
+    if (was) deps.closed?.();
     return;
   }
   if (c.windowId !== undefined && c.windowId !== deps.windowId()) return;
@@ -73,6 +80,7 @@ async function done(): Promise<void> {
   box().replaceChildren();
   box().hidden = true;
   await chrome.storage.session.remove(CARD_KEY);
+  deps.closed?.();
 }
 
 function pathName(path: string[]): string {

@@ -22,7 +22,7 @@ import { MIRROR_KEY, QUIET, normalizeMirror } from "./mirror";
 import { META_KEY, SAVE_GROUP, countPages, folderToNode, normalizeMeta, topGroups, unsortedPages, folderColor, type MetaStore } from "./library";
 import { SYNC_STATE_KEY, type BNode } from "./sync";
 import { canSave, countUnder, flattenLib, shortUrl, siteOf, type Lib } from "./libview";
-import { CARD_KEY, libOp, openLibrary, type SaveCard } from "./libproto";
+import { CARD_KEY, FIND_KEY, libOp, openLibrary, type SaveCard } from "./libproto";
 import { find, flatRows, groupLine, mergeGroups, type FindRow, type FindSection, type FindTab } from "./finder";
 import { openUrl } from "./open";
 import type { Prepared } from "./libview";
@@ -1682,6 +1682,20 @@ async function main(): Promise<void> {
   }
 
   setupFinder();
+  // Ctrl Shift A (with Strata's patch): focus the search, also when that key press just opened the sidebar.
+  const focusFind = (raw: unknown) => {
+    const v = raw as { at?: number; windowId?: number } | undefined;
+    if (!v?.at || Date.now() - v.at > 5000 || (v.windowId !== undefined && v.windowId !== windowId)) return;
+    void chrome.storage.session.remove(FIND_KEY);
+    window.focus();
+    const input = $<HTMLInputElement>("#search");
+    input.focus();
+    input.select();
+  };
+  void chrome.storage.session.get(FIND_KEY).then((g) => focusFind(g[FIND_KEY]));
+  chrome.storage.session.onChanged.addListener((c) => {
+    if (FIND_KEY in c) focusFind(c[FIND_KEY].newValue);
+  });
   $("#new-group").addEventListener("click", async () => {
     const active = tabs.find((t) => t.windowId === windowId && t.active && !state.tabs[String(t.id)]?.groupId);
     await newGroup({ withTab: active });

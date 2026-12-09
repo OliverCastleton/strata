@@ -1,0 +1,16 @@
+--- a/chrome/browser/extensions/commands/command_service.cc
++++ b/chrome/browser/extensions/commands/command_service.cc
+@@ -571,6 +571,13 @@
+             command.accelerator().key_code() <= ui::VKEY_9);
+   }
+ 
++  // Strata: the bundled Strata Sidebar may take keys Chromium uses itself
++  // (Ctrl Shift A opens its search instead of tab search). A key the user
++  // changed at chrome://extensions/shortcuts stays theirs (checked above).
++  if (extension->id() == "dbfeglhhacjlleaobblehlgidplpjdfg") {
++    return true;
++  }
++
+   // Not a global command, check if the command is a Chrome shortcut.
+   return !IsChromeAccelerator(command.accelerator());
+ }

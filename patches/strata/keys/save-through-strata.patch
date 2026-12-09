@@ -1,0 +1,74 @@
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -229,8 +229,11 @@
+ #include "chrome/browser/ui/extensions/settings_api_bubble_helpers.h"
+ #include "chrome/common/extensions/extension_metrics.h"
+ #include "chrome/common/extensions/manifest_handlers/app_launch_info.h"
++#include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
++#include "extensions/browser/permissions/active_tab_permission_granter.h"
++#include "extensions/common/event_args.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_set.h"
+ #endif
+@@ -2058,7 +2061,59 @@
+   chrome::AttemptUserExit();
+ }
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++namespace {
++
++// Strata: Ctrl D and the address bar star save through the bundled Strata
++// Sidebar, which shows its save card (design/spec/03). Chromium's own
++// bookmark bubble stays for incognito windows and when the sidebar is off.
++constexpr char kStrataSidebarId[] = "dbfeglhhacjlleaobblehlgidplpjdfg";
++constexpr char kStrataOnCommand[] = "commands.onCommand";
++
++bool StrataSaveCurrentTab(BrowserWindowInterface* browser) {
++  Profile* profile = browser->GetProfile();
++  if (profile->IsOffTheRecord()) {
++    return false;
++  }
++  const extensions::Extension* extension =
++      extensions::ExtensionRegistry::Get(profile)
++          ->enabled_extensions()
++          .GetByID(kStrataSidebarId);
++  extensions::EventRouter* router = extensions::EventRouter::Get(profile);
++  if (!extension || !router ||
++      !router->ExtensionHasEventListener(kStrataSidebarId, kStrataOnCommand)) {
++    return false;
++  }
++  content::WebContents* web_contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  if (!web_contents) {
++    return false;
++  }
++  // Like an extension shortcut: grant activeTab so the card can keep a
++  // preview of the page.
++  if (auto* granter = extensions::ActiveTabPermissionGranter::FromWebContents(
++          web_contents)) {
++    granter->GrantIfRequested(extension);
++  }
++  auto args = base::MakeRefCounted<extensions::EventArgs>();
++  args->data.Append("save-page");
++  auto event = std::make_unique<extensions::Event>(
++      extensions::events::COMMANDS_ON_COMMAND, kStrataOnCommand,
++      std::move(args), profile);
++  event->user_gesture = extensions::EventRouter::UserGestureState::kEnabled;
++  router->DispatchEventToExtension(kStrataSidebarId, std::move(event));
++  return true;
++}
++
++}  // namespace
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS)
++
+ void BookmarkCurrentTab(BrowserWindowInterface* browser) {
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  if (StrataSaveCurrentTab(browser)) {
++    return;
++  }
++#endif
+   base::RecordAction(base::UserMetricsAction("Star"));
+   BookmarkModel* model =
+       BookmarkModelFactory::GetForBrowserContext(browser->GetProfile());

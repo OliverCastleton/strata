@@ -9,7 +9,7 @@ import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
 import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syncNow } from "./sync-worker";
 import { SAVE_GROUP, forgetIndex, markLoad, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
 import { handleLibOp, saveWithCard, thumbsGc } from "./lib-ops";
-import { LIB_OP, type LibRequest } from "./libproto";
+import { FIND_KEY, LIB_OP, type LibRequest } from "./libproto";
 import { META_KEY, normalizeMeta, normalizeUrl } from "./library";
 import { flattenLib } from "./libview";
 import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
@@ -361,10 +361,48 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 });
 
+// Which windows have the sidebar open, for Ctrl B (onOpened/onClosed exist from Chromium 141).
+const panelOpen = new Set<number>();
+const sp = chrome.sidePanel as typeof chrome.sidePanel & {
+  onOpened?: chrome.events.Event<(i: { windowId: number }) => void>;
+  onClosed?: chrome.events.Event<(i: { windowId: number }) => void>;
+  close?: (o: { windowId: number }) => Promise<void>;
+};
+sp.onOpened?.addListener((i) => panelOpen.add(i.windowId));
+sp.onClosed?.addListener((i) => panelOpen.delete(i.windowId));
+
+/**
+ * Save the current tab with the card in the popup under the toolbar. Strata's patch sends Ctrl D and the
+ * address bar star here (as the "save-page" command, with no tab). The popup has to be opened before any
+ * await, while the key press still counts; if it can't open, the card shows in the sidebar instead.
+ */
+function saveFromKey(tab: chrome.tabs.Tab | undefined): void {
+  void chrome.action.setPopup({ popup: "card.html" });
+  const opening = chrome.action.openPopup().then(() => "popup" as const, () => {
+    void chrome.action.setPopup({ popup: "" });
+    return "panel" as const;
+  });
+  void (async () => {
+    const t = tab?.id !== undefined ? tab : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+    if (t?.id === undefined) return;
+    const place = await opening;
+    await saveWithCard({ op: "save", tabId: t.id, capture: true, place });
+  })();
+}
+
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== "save-page") return;
-  openPanel(tab?.windowId);
-  if (tab?.id !== undefined) void saveWithCard({ op: "save", tabId: tab.id, capture: true });
+  if (command === "save-page") {
+    saveFromKey(tab);
+  } else if (command === "toggle-sidebar") {
+    const windowId = tab?.windowId;
+    if (windowId === undefined || windowId < 0) return;
+    if (panelOpen.has(windowId) && sp.close) void sp.close({ windowId }).catch(() => {});
+    else openPanel(windowId);
+  } else if (command === "find") {
+    // Open the sidebar and put the cursor in its search (the panel reads this key, also when it opens).
+    openPanel(tab?.windowId);
+    void chrome.storage.session.set({ [FIND_KEY]: { at: Date.now(), windowId: tab?.windowId } });
+  }
 });
 
 // "Didn't load last time": only from a real visit, ignoring offline, cancelled and blocked loads.
