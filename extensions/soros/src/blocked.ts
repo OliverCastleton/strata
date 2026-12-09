@@ -1,7 +1,8 @@
 import { dur } from "./policy";
 import { ask } from "./messages";
 import { clock, strata, type Layer } from "./view";
-import { applyKit, h, layersMark } from "../../shared/ui";
+import { applyKit, h, icon, layersMark } from "../../shared/ui";
+import { hhmm } from "./view";
 
 void applyKit();
 
@@ -18,6 +19,7 @@ function goBack(): void {
 }
 $("back").addEventListener("click", goBack);
 $("mark").append(layersMark(40));
+$("back-icon").append(icon("back", 14));
 
 function drawStrata(layers: Layer[], label: string): void {
   const box = $("strata");
@@ -37,7 +39,11 @@ if (q.get("kind") === "focus") {
   const since = Number(q.get("since")) || until - 25 * 60_000;
   document.title = `Focus: ${q.get("activity")}`;
   $("title").textContent = `${name} can wait`;
-  $("why").textContent = `You're in a Focus session for ${q.get("activity")}.`;
+  $("why").replaceChildren("You're in a Focus session for ", h("b", { textContent: q.get("activity") ?? "" }), ".");
+  if (until > 0) {
+    $("opens").hidden = false;
+    $("opens").textContent = `Opens again at ${hhmm(until)}`;
+  }
   const timer = $("timer");
   timer.hidden = false;
   const tick = () => {

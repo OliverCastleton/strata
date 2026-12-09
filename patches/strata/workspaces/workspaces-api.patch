@@ -1,0 +1,200 @@
+--- a/chrome/browser/extensions/api/strata/BUILD.gn
++++ b/chrome/browser/extensions/api/strata/BUILD.gn
+@@ -16,7 +16,10 @@
+ 
+   deps = [
+     "//base",
++    "//chrome/browser:browser_process",
+     "//chrome/browser/profiles:profile",
++    "//chrome/browser/profiles:profile_manager",
++    "//chrome/browser/profiles:profile_util",
+     "//chrome/browser/themes",
+     "//chrome/common/extensions/api",
+     "//skia",
+--- a/chrome/browser/extensions/api/strata/strata_api.cc
++++ b/chrome/browser/extensions/api/strata/strata_api.cc
+@@ -5,8 +5,20 @@
+ #include "chrome/browser/extensions/api/strata/strata_api.h"
+ 
+ #include <optional>
++#include <string>
++#include <vector>
+ 
++#include "base/files/file_path.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_entry.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_manager.h"
++#include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/common/extensions/api/strata.h"
+@@ -58,4 +70,83 @@
+   return RespondNow(NoArguments());
+ }
+ 
++namespace {
++
++// The profiles a user can switch to: no guest, system or ephemeral ones.
++std::vector<ProfileAttributesEntry*> Workspaces(ProfileManager* manager) {
++  std::vector<ProfileAttributesEntry*> out;
++  for (ProfileAttributesEntry* entry : manager->GetProfileAttributesStorage()
++                                           .GetAllProfilesAttributesSortedForDisplay()) {
++    if (!entry->IsOmitted() && !entry->IsEphemeral()) {
++      out.push_back(entry);
++    }
++  }
++  return out;
++}
++
++}  // namespace
++
++ExtensionFunction::ResponseAction StrataGetWorkspacesFunction::Run() {
++  ProfileManager* manager = g_browser_process->profile_manager();
++  if (!manager) {
++    return RespondNow(Error("No profile manager"));
++  }
++  const base::FilePath current =
++      Profile::FromBrowserContext(browser_context())->GetOriginalProfile()->GetPath();
++  std::vector<strata::Workspace> list;
++  for (ProfileAttributesEntry* entry : Workspaces(manager)) {
++    strata::Workspace w;
++    w.id = entry->GetPath().BaseName().AsUTF8Unsafe();
++    w.name = base::UTF16ToUTF8(entry->GetLocalProfileName());
++    w.current = entry->GetPath() == current;
++    list.push_back(std::move(w));
++  }
++  return RespondNow(ArgumentList(strata::GetWorkspaces::Results::Create(list)));
++}
++
++ExtensionFunction::ResponseAction StrataOpenWorkspaceFunction::Run() {
++  std::optional<strata::OpenWorkspace::Params> params =
++      strata::OpenWorkspace::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  ProfileManager* manager = g_browser_process->profile_manager();
++  if (!manager) {
++    return RespondNow(Error("No profile manager"));
++  }
++  // Only a listed profile, matched by folder name: never a path from outside.
++  for (ProfileAttributesEntry* entry : Workspaces(manager)) {
++    if (entry->GetPath().BaseName().AsUTF8Unsafe() == params->id) {
++      profiles::SwitchToProfile(entry->GetPath(), /*always_create=*/false);
++      return RespondNow(NoArguments());
++    }
++  }
++  return RespondNow(Error("No such workspace"));
++}
++
++ExtensionFunction::ResponseAction StrataCreateWorkspaceFunction::Run() {
++  std::optional<strata::CreateWorkspace::Params> params =
++      strata::CreateWorkspace::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  std::u16string name;
++  base::TrimWhitespace(base::UTF8ToUTF16(params->name), base::TRIM_ALL, &name);
++  if (name.empty() || name.size() > 40) {
++    return RespondNow(Error("A workspace name is 1 to 40 characters"));
++  }
++  ProfileManager* manager = g_browser_process->profile_manager();
++  if (!manager) {
++    return RespondNow(Error("No profile manager"));
++  }
++  const size_t icon =
++      manager->GetProfileAttributesStorage().ChooseAvatarIconIndexForNewProfile();
++  ProfileManager::CreateMultiProfileAsync(
++      name, icon, /*is_hidden=*/false, base::BindOnce([](Profile* profile) {
++        if (profile) {
++          profiles::OpenBrowserWindowForProfile(
++              base::DoNothing(), /*always_create=*/false,
++              /*is_new_profile=*/true, /*open_command_line_urls=*/false,
++              profile);
++        }
++      }));
++  return RespondNow(NoArguments());
++}
++
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/strata/strata_api.h
++++ b/chrome/browser/extensions/api/strata/strata_api.h
+@@ -20,6 +20,36 @@
+   ResponseAction Run() override;
+ };
+ 
++class StrataGetWorkspacesFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.getWorkspaces", UNKNOWN)
++  StrataGetWorkspacesFunction() = default;
++
++ private:
++  ~StrataGetWorkspacesFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class StrataOpenWorkspaceFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.openWorkspace", UNKNOWN)
++  StrataOpenWorkspaceFunction() = default;
++
++ private:
++  ~StrataOpenWorkspaceFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class StrataCreateWorkspaceFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.createWorkspace", UNKNOWN)
++  StrataCreateWorkspaceFunction() = default;
++
++ private:
++  ~StrataCreateWorkspaceFunction() override = default;
++  ResponseAction Run() override;
++};
++
+ }  // namespace extensions
+ 
+ #endif  // CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
+--- a/chrome/common/extensions/api/strata.idl
++++ b/chrome/common/extensions/api/strata.idl
+@@ -21,11 +21,38 @@
+ 
+   callback VoidCallback = void();
+ 
++  // A workspace is a Chromium profile: its own windows, accounts, cookies,
++  // extensions' storage and bookmarks.
++  dictionary Workspace {
++    // The profile's folder name ("Default", "Profile 1", ...). Stable on this
++    // computer only.
++    DOMString id;
++    // The name the user gave the profile.
++    DOMString name;
++    // True for the profile this extension is running in.
++    boolean current;
++  };
++
++  callback WorkspacesCallback = void(Workspace[] workspaces);
++
+   interface Functions {
+     // Sets the browser's color theme, replacing any installed theme.
+     // |callback|: Returns a Promise which resolves once the theme is applied.
+     static void setBrowserTheme(
+         BrowserTheme theme,
+         optional VoidCallback callback);
++
++    // Lists the workspaces (profiles) in the order Chromium's profile menu
++    // shows them.
++    // |callback|: Returns a Promise which resolves with the list.
++    static void getWorkspaces(WorkspacesCallback callback);
++
++    // Switches to a workspace: focuses one of its windows, or opens one.
++    // |callback|: Returns a Promise which resolves once the switch started.
++    static void openWorkspace(DOMString id, optional VoidCallback callback);
++
++    // Creates a workspace with this name and opens a window in it.
++    // |callback|: Returns a Promise which resolves once creation started.
++    static void createWorkspace(DOMString name, optional VoidCallback callback);
+   };
+ };

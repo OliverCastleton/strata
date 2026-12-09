@@ -47,14 +47,15 @@ def test_overlay_rejects_non_platform_dir(tmp_path):
 
 
 def test_patches_apply_to_pristine_files(tmp_path):
-    """Each Strata patch must apply with patch -p1 to the files in tests/fixtures."""
+    """The Strata series must apply in order with patch -p1 to the files in tests/fixtures (a later patch may
+    change files an earlier one created)."""
     fixtures = ROOT / "tests" / "fixtures" / "src"
     if not fixtures.exists():
         pytest.skip("no fixtures")
     src = tmp_path / "src"
     shutil.copytree(fixtures, src)
     for entry in overlay.read_series(ROOT / "patches" / "series"):
-        r = subprocess.run(["patch", "-p1", "--forward", "--dry-run", "-i", str(ROOT / "patches" / entry)],
+        r = subprocess.run(["patch", "-p1", "--forward", "-i", str(ROOT / "patches" / entry)],
                            cwd=src, capture_output=True, text=True)
         assert r.returncode == 0, f"{entry}: {r.stdout}{r.stderr}"
 

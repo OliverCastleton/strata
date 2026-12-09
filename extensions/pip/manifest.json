@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Strata Picture-in-Picture",
+  "version": "0.1.0",
+  "description": "A toolbar button (and Alt+P) that pops the video on the current page out into a floating window.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Picture-in-picture (Alt+P)",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+P"
+      },
+      "description": "Picture-in-picture for the video on this page"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5WugkpKiiaUHArR2zD7VDbEumHMwp3jeiIayo224M/DAEGqmAxm0e+mVc2/8UOMCRRlLf7OGub+h6neH8m7sbKwymrXqNO8++GhqBWEATgWOfXh7wBSHSxyUZK5GL0rInvowr2aIWM3xsmjF7A1EZ9Nmupm98CIS0QF+P2NfyesCt5M10ItRTp299wylvMDpuilWKCKjktE5VCLXJu4eHygVlSfwYvQkzSWsFMSXE7AooQ/TrtPoYoiwB2hUgGWrvwyh82VDhN3tnPnkEz78bxzXDYyuNHJ2qWBp9wrRwloQlxSmp93NMokKQNdqO3cSxpYs1YjPfaNhbwGcQBx9ZwIDAQAB"
+}

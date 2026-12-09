@@ -7,6 +7,14 @@ Strata's new tab page, built on the Strata design kit (`design/`):
   Brave Search or Kagi (no Google)
 - Your most visited sites as tiles (right-click to remove one)
 - The last three closed tabs or windows, one click to reopen
+- A greeting under the clock ("Good evening"), with your name only if you type one in the gear menu (kept on
+  this computer, never in the code)
+- "Pick up where you left off": your four most recently used library groups from Strata Sidebar, with page
+  counts. Click one to open the library there, or "Open all" to open it as a tab group
+- A focus line from Soros for Strata: the session running now, or time on task today, and Start focus (opens
+  Soros's popup). Each of these three can be turned off in the gear menu, and a card hides itself when the
+  other extension is missing or doesn't answer. Only Strata's own extension ids are answered, with only what
+  the card shows
 - Skin and theme from the gear menu (top right)
 
 ## Your own YouTube homepage

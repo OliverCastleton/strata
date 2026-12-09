@@ -6,6 +6,7 @@
   <link rel="stylesheet" href="kit/css/strata-fonts.css">
   <link rel="stylesheet" href="kit/css/strata-tokens.css">
   <link rel="stylesheet" href="kit/css/strata-components.css">
+  <link rel="stylesheet" href="kit/css/strata-library.css">
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
@@ -14,20 +15,33 @@
     <aside class="st-side" id="side" aria-label="Sidebar">
       <div class="st-side-head">
         <span class="st-side-mark" data-icon="layers"></span>
-        <span class="st-side-title st-grow">Strata</span>
+        <span class="st-space-dot" id="space-dot" hidden></span>
+        <span class="st-side-title st-grow" id="side-title">Strata</span>
         <button type="button" class="st-iconbtn" id="new-group" title="New group (with the current tab)" aria-label="New group" data-icon="folder"></button>
+        <button type="button" class="st-iconbtn" id="soros" title="Soros (Focus, Time, Assistant)" aria-label="Soros" aria-pressed="false" data-icon="soros"></button>
         <button type="button" class="st-iconbtn" id="skin" title="Skin and theme" aria-label="Skin and theme" data-icon="palette"></button>
         <button type="button" class="st-iconbtn" id="compact" title="Icons only" aria-label="Icons only" aria-pressed="false" data-icon="sidebar"></button>
       </div>
       <label class="st-search">
         <span data-icon="search" data-size="14"></span>
-        <input id="search" type="text" placeholder="Search tabs" aria-label="Search tabs" autocomplete="off">
+        <span class="st-path st-g-grey st-saved-chip" id="saved-chip" hidden>Saved</span>
+        <input id="search" type="text" placeholder="Search tabs and saved" aria-label="Search tabs and saved pages" autocomplete="off">
         <span class="st-kbd">Ctrl F</span>
       </label>
+      <div class="st-save-slot" id="card" hidden></div>
       <div class="st-pins" id="pins"></div>
       <div class="st-tabs" id="tabs" role="tree" aria-label="Tabs"></div>
+      <div class="st-find" id="find" role="listbox" aria-label="Results" hidden></div>
       <div class="st-saved" id="saved"></div>
+      <div class="st-spaces" id="spaces" role="toolbar" aria-label="Workspaces" hidden></div>
     </aside>
+    <section class="st-soros" id="soros-view" aria-label="Soros" hidden>
+      <div class="st-side-head">
+        <button type="button" class="st-iconbtn" id="soros-back" title="Back to tabs" aria-label="Back to tabs" data-icon="back"></button>
+        <span class="st-side-title st-grow">Soros</span>
+      </div>
+      <p class="st-soros-missing" id="soros-missing" hidden>Soros for Strata isn't installed or is turned off. It comes with Strata: check chrome://extensions.</p>
+    </section>
   </div>
   <div class="st-flash" id="flash" role="status"></div>
   <script type="module" src="panel.js"></script>

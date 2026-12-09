@@ -7,6 +7,8 @@ From Claude Design (6 Dec 2026). Used by the bundled extensions: their `build.mj
 - `css/strata-tokens.css`: every design token. Load first.
 - `css/strata-components.css`: sidebar, rail, groups, top bar, menus, new tab, Soros panel, blocked page, horizontal strip.
 - `examples/`: open `main-window.html` in a Chromium browser. Add `?skin=basalt&theme=light&os=linux` to switch.
+- `spec/`: how Strata should behave, start at [`spec/00-start-here.md`](spec/00-start-here.md). `reference/` and
+  `screenshots/` show how it should look; `css/strata-library.css` and `css/strata-search.css` style the library and search.
 - `icons/`: app icon as SVG and PNG at 16 to 512 px, `strata.ico` (16 to 256), mark and wordmark SVGs.
 
 Attributes on the window root: `data-skin` = dune | basalt | slate | mica, `data-theme` = dark | light,

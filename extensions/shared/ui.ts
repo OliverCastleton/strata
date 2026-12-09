@@ -2,6 +2,8 @@
 // preferences, and the kit's line icons. The CSS and fonts come from
 // design/ and are copied into each extension's dist/kit/ by build.mjs.
 
+import { UI_KEY, broadcastPrefs } from "./ui-sync";
+
 export const SKINS = ["dune", "basalt", "slate", "mica"] as const;
 export type Skin = (typeof SKINS)[number];
 export const THEMES = ["system", "dark", "light"] as const;
@@ -24,7 +26,7 @@ export interface UiPrefs {
   theme: ThemePref;
 }
 
-const KEY = "strata.ui";
+const KEY = UI_KEY;
 export const DEFAULT_PREFS: UiPrefs = { skin: "dune", theme: "system" };
 
 export function normalizePrefs(raw: unknown): UiPrefs {
@@ -40,8 +42,11 @@ export async function loadPrefs(): Promise<UiPrefs> {
   return normalizePrefs(got[KEY]);
 }
 
+/** Save the skin/theme here and in the other Strata extensions. */
 export async function savePrefs(p: UiPrefs): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: normalizePrefs(p) });
+  const raw = { ...normalizePrefs(p), updatedAt: Date.now() };
+  await chrome.storage.local.set({ [KEY]: raw });
+  await broadcastPrefs(raw);
 }
 
 export function resolveTheme(pref: ThemePref, systemDark: boolean): "dark" | "light" {
@@ -105,6 +110,8 @@ const PATHS = {
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
   moon: '<path d="M19.5 14.5A7.5 7.5 0 1 1 9.5 4.5a6 6 0 0 0 10 10z"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  soros: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
 } as const;
 export type IconName = keyof typeof PATHS;

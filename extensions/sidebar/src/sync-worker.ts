@@ -1,17 +1,26 @@
 // Runs a sync with the Soros server: chrome.bookmarks and the sidebar's saved groups on one side,
 // POST {server}/apps/browser/sync on the other. The rules are in sync.ts.
 
+import { normalizeWorkspaces, syncWorkspaceId, workspacesApi } from "./workspace";
 import { deleteSaved, putSaved, type SavedGroup } from "./model";
 import { load, update } from "./store";
+import { META_KEY, normalizeMeta, rekey, type MetaStore } from "./library";
 import {
-  SYNC_KEY, SYNC_STATE_KEY, flattenBookmarks, groupItems, itemKey, localChanges, localRoots, nextBase,
+  SYNC_KEY, SYNC_STATE_KEY, flattenBookmarks, groupItems, itemKey, localChanges, localRoots, metaItems, nextBase,
   normalizeSettings, normalizeSyncState, parentsFirst, remoteToApply, sameBookmark,
   type BNode, type BookmarkData, type Change, type Row, type SyncResult, type SyncSettings, type SyncState,
 } from "./sync";
 
-const newSyncId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+export const newSyncId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 
 let running: Promise<SyncResult> | null = null;
+
+/** The server refused the request: an older Soros that doesn't know the "meta" kind yet. */
+class Unprocessable extends Error {
+  constructor(body: string) {
+    super(`Soros refused the request (422) ${body.slice(0, 120)}`);
+  }
+}
 /** True while remote changes are being written, so our own bookmark listeners ignore them. */
 let applying = false;
 
@@ -42,6 +51,38 @@ export function markBookmark(localId: string): void {
     const id = s.map[localId];
     return id ? { ...s, dirty: { ...s.dirty, [itemKey("bookmark", id)]: Date.now() } } : s;
   });
+}
+
+export function markMeta(sid: string): void {
+  if (applying) return;
+  void updateState((s) => ({ ...s, dirty: { ...s.dirty, [itemKey("meta", sid)]: Date.now() } }));
+}
+
+/**
+ * Give every bookmark a stable sync id, even with sync off: library metadata is keyed by it. Returns the
+ * map (local id -> sync id).
+ */
+export async function ensureIds(): Promise<Record<string, string>> {
+  // The tree is read inside the queue, so ids recorded just before (addIds) are never dropped as stale.
+  const run = queue.then(async () => {
+    const tree = (await chrome.bookmarks.getTree()) as BNode[];
+    const s = await readState();
+    const flat = flattenBookmarks(tree, s.map, newSyncId);
+    const same = Object.keys(flat.map).length === Object.keys(s.map).length && Object.entries(flat.map).every(([k, v]) => s.map[k] === v);
+    if (!same) await chrome.storage.local.set({ [SYNC_STATE_KEY]: { ...s, map: flat.map } });
+    return flat.map;
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** Record that new local bookmarks got these sync ids (written by the library). */
+export function addIds(pairs: Record<string, string>): Promise<SyncState> {
+  return updateState((s) => ({ ...s, map: { ...s.map, ...pairs } }));
+}
+
+export async function readIds(): Promise<Record<string, string>> {
+  return (await readState()).map;
 }
 
 export function markGroup(savedId: string): void {
@@ -76,22 +117,41 @@ async function run(): Promise<SyncResult> {
   return result;
 }
 
-async function post(cfg: SyncSettings, since: number, changes: Change[]): Promise<{ cursor: number; changes: Row[]; ignored: string[] }> {
+async function postTo(cfg: SyncSettings, since: number, changes: Change[], workspace: string): Promise<{ cursor: number; changes: Row[]; ignored: string[] }> {
   const device = cfg.device || "Strata";
   const res = await fetch(`${cfg.server}/apps/browser/sync`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token}` },
-    body: JSON.stringify({ device, since, changes }),
+    body: JSON.stringify(workspace ? { device, since, changes, workspace } : { device, since, changes }),
   });
   if (res.status === 401) throw new Error("Soros didn't accept the token");
   if (res.status === 403) throw new Error("the token needs the browser:read and browser:write scopes");
   if (res.status === 404) throw new Error("this Soros server has no browser sync yet (update Soros)");
+  if (res.status === 422) throw new Unprocessable(await res.text().catch(() => ""));
   if (!res.ok) throw new Error(`Soros answered ${res.status}`);
-  return res.json();
+  const json = await res.json();
+  // An older Soros ignores "workspace" and would mix this workspace's library into the first one: stop
+  // before anything is pushed (the first call in a new workspace sends no changes).
+  if (workspace && json?.workspace !== workspace) throw new Error("this Soros server can't keep workspaces apart yet (update Soros)");
+  return json;
+}
+
+/** The library this profile syncs (see workspace.ts); "" without Strata's workspaces API. */
+async function syncWorkspace(): Promise<string> {
+  const api = workspacesApi();
+  if (!api) return "";
+  // Asked live, never from a stale note: syncing a new profile as "" would pull the first library into it.
+  const me = normalizeWorkspaces(await api.getWorkspaces()).find((w) => w.current);
+  if (!me) throw new Error("couldn't tell which workspace this is");
+  return syncWorkspaceId(me);
 }
 
 async function exchange(cfg: SyncSettings): Promise<SyncResult> {
   let state = await readState();
+  const ws = await syncWorkspace();
+  // A new workspace name means another library: start over as a first sync (which merges, never duplicates).
+  if ((state.workspace ?? "") !== ws) state = { ...state, cursor: 0, base: {}, workspace: ws };
+  const post = (c: SyncSettings, since: number, changes: Change[]) => postTo(c, since, changes, ws);
   const first = state.cursor === 0 && Object.keys(state.base).length === 0;
   let got = 0;
 
@@ -109,9 +169,18 @@ async function exchange(cfg: SyncSettings): Promise<SyncResult> {
   const tree = (await chrome.bookmarks.getTree()) as BNode[];
   const flat = flattenBookmarks(tree, state.map, newSyncId);
   const saved = (await load()).saved;
+  const meta = normalizeMeta((await chrome.storage.local.get(META_KEY))[META_KEY]);
   state = { ...state, map: flat.map };
-  const changes = localChanges([...flat.items, ...groupItems(saved)], state, Date.now());
-  let res = await post(cfg, state.cursor, changes);
+  let changes = localChanges([...flat.items, ...groupItems(saved), ...metaItems(meta)], state, Date.now());
+  let res: Awaited<ReturnType<typeof post>>;
+  try {
+    res = await post(cfg, state.cursor, changes);
+  } catch (e) {
+    // An older Soros without the "meta" kind: sync the rest, keep metadata local until it's updated.
+    if (!(e instanceof Unprocessable) || !changes.some((c) => c.kind === "meta")) throw e;
+    changes = changes.filter((c) => c.kind !== "meta");
+    res = await post(cfg, state.cursor, changes);
+  }
   // A change of ours lost to a newer one the cursor already passed: fetch everything to get the winner.
   if (res.ignored.length && !res.ignored.every((k) => res.changes.some((r) => itemKey(r.kind, r.id) === k))) {
     res = { ...(await post(cfg, 0, [])), ignored: res.ignored };
@@ -123,7 +192,8 @@ async function exchange(cfg: SyncSettings): Promise<SyncResult> {
   const pushed = new Set(changes.map((c) => itemKey(c.kind, c.id)));
   const dirty = Object.fromEntries(Object.entries(state.dirty).filter(([k]) => !pushed.has(k)));
   const final = { ...state, cursor: res.cursor, base: nextBase(base, [], [], todo), dirty };
-  await updateState((s) => ({ ...final, dirty: { ...dirty, ...newer(s.dirty, state.dirty) } }));
+  // Ids added while the sync ran (a group saved meanwhile) are kept.
+  await updateState((s) => ({ ...final, map: { ...s.map, ...final.map }, dirty: { ...dirty, ...newer(s.dirty, state.dirty) } }));
   return { at: Date.now(), ok: true, sent: changes.length - res.ignored.length, got };
 }
 
@@ -139,6 +209,7 @@ async function applyRemote(state: SyncState, rows: Row[], adopt: boolean): Promi
     const map = { ...state.map };
     await applyBookmarks(map, rows.filter((r) => r.kind === "bookmark"), adopt);
     await applyGroups(rows.filter((r) => r.kind === "group"));
+    await applyMeta(rows.filter((r) => r.kind === "meta"));
     return { ...state, map };
   } finally {
     // Bookmark events arrive asynchronously; let them drain before listening again.
@@ -151,6 +222,8 @@ async function applyBookmarks(map: Record<string, string>, rows: Row[], adopt: b
   const tree = (await chrome.bookmarks.getTree()) as BNode[];
   const roots = localRoots(tree);
   const local = new Map<string, string>(Object.entries(map).map(([l, s]) => [s, l])); // sync id -> local id
+  const adopted = new Set<string>(); // local ids matched to a server bookmark in this pass
+  const rekeys: [string, string][] = [];
   const exists = async (id: string) => (await chrome.bookmarks.get(id).catch(() => [])).length > 0;
 
   for (const r of rows.filter((r) => r.deleted)) {
@@ -168,8 +241,17 @@ async function applyBookmarks(map: Record<string, string>, rows: Row[], adopt: b
     let id = local.get(r.id);
     if (id && !(await exists(id))) id = undefined;
     if (!id && adopt) {
-      const taken = new Set(local.values());
-      id = siblings.find((s) => !taken.has(s.id) && sameBookmark(s, d))?.id;
+      // Every local bookmark already has an id of its own (they're assigned even with sync off), so only
+      // skip the ones matched to another server bookmark in this pass.
+      id = siblings.find((s) => !adopted.has(s.id) && sameBookmark(s, d))?.id;
+      if (id) {
+        adopted.add(id);
+        const old = map[id];
+        if (old && old !== r.id) {
+          rekeys.push([old, r.id]);
+          local.delete(old);
+        }
+      }
     }
     if (id) {
       const changes: { title: string; url?: string } = { title: d.title };
@@ -184,6 +266,24 @@ async function applyBookmarks(map: Record<string, string>, rows: Row[], adopt: b
     map[id] = r.id;
     local.set(r.id, id);
   }
+  if (rekeys.length) {
+    // Metadata follows the bookmark to its server id.
+    const store = normalizeMeta((await chrome.storage.local.get(META_KEY))[META_KEY]);
+    let next: MetaStore = store;
+    for (const [from, to] of rekeys) next = rekey(next, from, to);
+    if (next !== store) await chrome.storage.local.set({ [META_KEY]: next });
+  }
+}
+
+async function applyMeta(rows: Row[]): Promise<void> {
+  if (!rows.length) return;
+  const store = normalizeMeta((await chrome.storage.local.get(META_KEY))[META_KEY]);
+  const next: MetaStore = { ...store };
+  for (const r of rows) {
+    if (r.deleted) delete next[r.id];
+    else next[r.id] = r.data as MetaStore[string];
+  }
+  await chrome.storage.local.set({ [META_KEY]: next });
 }
 
 async function applyGroups(rows: Row[]): Promise<void> {

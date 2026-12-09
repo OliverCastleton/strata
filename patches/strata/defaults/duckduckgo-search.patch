@@ -1,0 +1,19 @@
+--- a/components/search_engines/template_url_prepopulate_data.cc
++++ b/components/search_engines/template_url_prepopulate_data.cc
+@@ -358,9 +358,13 @@
+     PrefService& prefs,
+     const std::vector<raw_ptr<const PrepopulatedEngine>>&
+         regional_prepopulated_engines) {
+-  return FindPrepopulatedEngineInternal(prefs, regional_prepopulated_engines,
+-                                        google.id,
+-                                        /*use_first_as_fallback=*/true);
++  // Strata: DuckDuckGo is the default search engine in every region.
++  if (auto engine = FindPrepopulatedEngineInternal(
++          prefs, regional_prepopulated_engines, duckduckgo.id,
++          /*use_first_as_fallback=*/false)) {
++    return engine;
++  }
++  return PrepopulatedEngineToTemplateURLData(&duckduckgo);
+ }
+ 
+ }  // namespace TemplateURLPrepopulateData

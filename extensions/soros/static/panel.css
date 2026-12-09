@@ -18,3 +18,6 @@ img.st-fav { background: none; object-fit: contain; }
 .st-ask:focus-within { border-color: var(--st-focus); box-shadow: 0 0 0 1px var(--st-focus); }
 .st-ask input:focus-visible { outline: none; }
 .st-ask input { color: var(--st-text); }
+.so-end { justify-content: flex-start; }
+.so-end > .st-btn { flex: none; padding-inline: var(--st-space-6); }
+#now { font-size: var(--st-fs-xl); }

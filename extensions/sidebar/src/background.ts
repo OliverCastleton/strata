@@ -1,13 +1,30 @@
 // Background service worker: opens the side panel from the toolbar button and
 // keeps the stored model in step with the browser's tabs.
 
-import { forgetTab, noteUrl, pruneClosed, reconcile, replaceTab, tabChangedWindow } from "./model";
+import { assignTab, createGroup, forgetTab, noteUrl, pruneClosed, reconcile, renameGroup, replaceTab, setGroupColor, tabChangedWindow } from "./model";
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
-import { allTabs, update } from "./store";
-import { canon, SYNC_KEY, SYNC_NOW } from "./sync";
-import { isApplying, markBookmark, markGroup, syncIfOn, syncNow } from "./sync-worker";
+import { allTabs, load, newId, update } from "./store";
+import { MIRROR_KEY, MIRROR_MAP_KEY, QUIET, adopt, groupEditedNatively, normalizeMirror, pathOf, plan, tabMovedNatively, type MirrorMap, type NTab } from "./mirror";
+import { canon, SYNC_KEY, SYNC_NOW, SYNC_STATE_KEY } from "./sync";
+import { ensureIds, isApplying, markBookmark, markGroup, markMeta, syncIfOn, syncNow } from "./sync-worker";
+import { SAVE_GROUP, forgetIndex, markLoad, migrateSaved, noteVisit, saveGroupToLibrary, trackingStart } from "./library-worker";
+import { handleLibOp, saveWithCard, thumbsGc } from "./lib-ops";
+import { FIND_KEY, LIB_OP, type LibRequest } from "./libproto";
+import { META_KEY, normalizeMeta, normalizeUrl } from "./library";
+import { flattenLib, folderNode, pickupGroups } from "./libview";
+import { openGroup } from "./open";
+import { WORKSPACE_KEY, normalizeWorkspaces, syncWorkspaceId, workspacesApi } from "./workspace";
+import { HOME_ID } from "../../shared/ids";
+import { GOTO_KEY } from "./libproto";
+import { SERP_MATCH, SERP_SWITCH, libraryHits, savedMarks } from "./serp-core";
 import type { SavedGroup } from "./model";
 import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./sleep";
+import { startUiSync } from "../../shared/ui-sync";
+import { startBrowserTheme } from "./browser-theme";
+import { startOmnibox } from "./omnibox";
+
+startUiSync();
+startBrowserTheme();
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
@@ -33,8 +50,12 @@ chrome.tabs.onReplaced.addListener((added, removed) => {
   void update((s) => replaceTab(s, removed, added));
 });
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.url) void update((s) => noteUrl(s, { id: tabId, url: change.url! }));
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url) {
+    void update((s) => noteUrl(s, { id: tabId, url: change.url! }));
+    // Opening a saved page from anywhere counts (at most once a day).
+    void noteVisit(change.url, tab.incognito);
+  }
 });
 
 chrome.tabs.onAttached.addListener((tabId, info) => {
@@ -96,6 +117,30 @@ const bookmarkChanged = (id: string) => {
   syncSoon();
 };
 chrome.bookmarks.onCreated.addListener(() => !isApplying() && syncSoon());
+
+// Library: every bookmark gets a stable id; the address index is rebuilt after any change.
+let idsTimer: ReturnType<typeof setTimeout> | undefined;
+function libraryChanged(): void {
+  forgetIndex();
+  clearTimeout(idsTimer);
+  idsTimer = setTimeout(() => void ensureIds(), 1_000);
+}
+for (const ev of [chrome.bookmarks.onCreated, chrome.bookmarks.onRemoved, chrome.bookmarks.onChanged, chrome.bookmarks.onMoved]) {
+  (ev as unknown as { addListener(cb: () => void): void }).addListener(libraryChanged);
+}
+async function startLibrary(): Promise<void> {
+  await trackingStart();
+  await ensureIds();
+  await migrateSaved();
+}
+chrome.runtime.onStartup.addListener(() => void startLibrary());
+chrome.runtime.onInstalled.addListener(() => void startLibrary());
+
+chrome.runtime.onMessage.addListener((msg: { type?: string; node?: import("./model").SavedNode }, _sender, sendResponse) => {
+  if (msg?.type !== SAVE_GROUP || !msg.node) return false;
+  saveGroupToLibrary(msg.node).then((added) => sendResponse({ ok: true, added }), (e: unknown) => sendResponse({ ok: false, error: String(e) }));
+  return true;
+});
 chrome.bookmarks.onChanged.addListener(bookmarkChanged);
 chrome.bookmarks.onMoved.addListener(bookmarkChanged);
 chrome.bookmarks.onRemoved.addListener(bookmarkChanged);
@@ -112,6 +157,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (!touched.length) return;
   touched.forEach(markGroup);
   syncSoon();
+  // Saved groups that came from an older build go into the library too.
+  void migrateSaved();
+});
+
+// Library metadata changed: remember which entries, for sync.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[META_KEY] || isApplying()) return;
+  const before = (changes[META_KEY].oldValue ?? {}) as Record<string, unknown>;
+  const after = (changes[META_KEY].newValue ?? {}) as Record<string, unknown>;
+  const touched = new Set<string>();
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) if (canon(before[k]) !== canon(after[k])) touched.add(k);
+  if (!touched.size) return;
+  touched.forEach(markMeta);
+  syncSoon();
 });
 
 chrome.alarms.create("sync", { periodInMinutes: 5 });
@@ -125,3 +184,338 @@ chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendRespo
   syncNow().then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
   return true;
 });
+
+// ---------------------------------------------------------------- native tab groups mirror Strata groups
+
+async function mirrorOn(): Promise<boolean> {
+  return normalizeMirror((await chrome.storage.local.get(MIRROR_KEY))[MIRROR_KEY]).on;
+}
+async function readMap(): Promise<MirrorMap> {
+  return ((await chrome.storage.session.get(MIRROR_MAP_KEY))[MIRROR_MAP_KEY] as MirrorMap | undefined) ?? {};
+}
+const writeMap = (map: MirrorMap) => chrome.storage.session.set({ [MIRROR_MAP_KEY]: map });
+const ntab = (t: chrome.tabs.Tab): NTab => ({ id: t.id!, windowId: t.windowId, pinned: t.pinned, groupId: t.groupId ?? -1 });
+
+let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
+let mirroring = false;
+/** Native groups we just created and haven't titled yet: their first events aren't edits by the person. */
+const settling = new Set<number>();
+let creating = 0;
+let mirrorAgain = false;
+function mirrorSoon(): void {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => void runMirror(), Math.max(250, quietUntil - Date.now() + 50));
+}
+
+async function runMirror(): Promise<void> {
+  if (mirroring) {
+    mirrorAgain = true;
+    return;
+  }
+  mirroring = true;
+  try {
+    if (!(await mirrorOn())) return;
+    const raw = (await chrome.tabs.query({})).filter((t) => t.id !== undefined && t.id !== chrome.tabs.TAB_ID_NONE);
+    const state = await load();
+    // After a restart tab ids change: match the stored tabs first, or every group would look empty.
+    const open = new Set(raw.map((t) => String(t.id)));
+    if (Object.keys(state.tabs).some((k) => !open.has(k))) {
+      await update((s) => reconcile(s, raw.map((t) => ({ id: t.id!, windowId: t.windowId, index: t.index, title: t.title ?? "", url: t.url || t.pendingUrl || "" }))));
+      mirrorAgain = true;
+      return;
+    }
+    const tabs = raw.map(ntab);
+    const groups = await chrome.tabGroups.query({});
+    const a = adopt(state, groups, tabs, await readMap());
+    let map = a.map;
+    if (a.imports.length) {
+      // Groups made in the native strip become Strata groups.
+      await update((s) => {
+        let next = s;
+        for (const imp of a.imports) {
+          const id = newId();
+          next = createGroup(next, { id, name: imp.name, color: imp.color, windowId: imp.windowId });
+          for (const tid of imp.tabIds) next = assignTab(next, { id: tid, url: raw.find((t) => t.id === tid)?.url ?? "", windowId: imp.windowId }, id);
+          map = { ...map, [id]: imp.nativeId };
+        }
+        return next;
+      });
+      await writeMap(map);
+      mirrorAgain = true;
+      return;
+    }
+    await writeMap(map);
+    const p = plan(state, groups, tabs, map);
+    if (p.ungroup.length) await chrome.tabs.ungroup(p.ungroup as [number, ...number[]]).catch(() => {});
+    for (const g of p.group) {
+      if (g.nativeId === undefined) creating++;
+      try {
+        const tabIds = g.tabIds as [number, ...number[]];
+        const nid: number = await chrome.tabs.group(
+          g.nativeId !== undefined ? { groupId: g.nativeId, tabIds } : { tabIds, createProperties: { windowId: g.windowId } },
+        );
+        if (g.nativeId === undefined) {
+          settling.add(nid);
+          map = { ...map, [g.strataId]: nid };
+          await writeMap(map);
+          await chrome.tabGroups.update(nid, { title: pathOf(state, g.strataId), color: state.groups[g.strataId].color });
+          setTimeout(() => settling.delete(nid), 500);
+        }
+      } catch {
+        // A tab closed or moved meanwhile: the next run sorts it out.
+      } finally {
+        if (g.nativeId === undefined) setTimeout(() => creating--, 500);
+      }
+    }
+    for (const u of p.update) await chrome.tabGroups.update(u.nativeId, { title: u.title, color: u.color }).catch(() => {});
+  } finally {
+    mirroring = false;
+    if (mirrorAgain) {
+      mirrorAgain = false;
+      mirrorSoon();
+    }
+  }
+}
+
+// While the panel moves tabs, native group changes are side effects, not the person regrouping.
+let quietUntil = 0;
+chrome.runtime.onMessage.addListener((msg: { type?: string; ms?: number }, _sender, sendResponse) => {
+  if (msg?.type !== QUIET) return false;
+  quietUntil = Date.now() + Math.min(msg.ms ?? 1500, 5000);
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => void runMirror(), quietUntil - Date.now() + 50);
+  sendResponse({ ok: true });
+  return false;
+});
+
+// The person moved a tab into or out of a group in the native strip: follow it.
+chrome.tabs.onUpdated.addListener((tabId, change, t) => {
+  if (change.pinned !== undefined) mirrorSoon();
+  if (change.groupId === undefined) return;
+  if (Date.now() < quietUntil) return;
+  void (async () => {
+    if (!(await mirrorOn())) return;
+    const [state, map] = await Promise.all([load(), readMap()]);
+    const to = tabMovedNatively(state, map, ntab(t));
+    if (to !== undefined) await update((s) => assignTab(s, { id: tabId, url: t.url ?? "", windowId: t.windowId }, to));
+    mirrorSoon();
+  })();
+});
+
+chrome.tabGroups.onUpdated.addListener((g) => {
+  if (settling.has(g.id)) return;
+  void (async () => {
+    if (!(await mirrorOn())) return;
+    const [state, map] = await Promise.all([load(), readMap()]);
+    // Checked again after the reads: a group we are creating fires events before it gets its title.
+    if (creating || settling.has(g.id)) return;
+    const edit = groupEditedNatively(state, map, g);
+    if (!edit) return;
+    await update((s) => {
+      let next = s;
+      if (edit.name) next = renameGroup(next, edit.id, edit.name);
+      if (edit.color) next = setGroupColor(next, edit.id, edit.color);
+      return next;
+    });
+  })();
+});
+chrome.tabGroups.onCreated.addListener(mirrorSoon);
+chrome.tabGroups.onRemoved.addListener(mirrorSoon);
+chrome.tabs.onCreated.addListener(mirrorSoon);
+chrome.tabs.onAttached.addListener(mirrorSoon);
+chrome.tabs.onReplaced.addListener(mirrorSoon);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && ("strata.sidebar.state" in changes || MIRROR_KEY in changes)) mirrorSoon();
+});
+chrome.runtime.onStartup.addListener(mirrorSoon);
+chrome.runtime.onInstalled.addListener(mirrorSoon);
+
+// ---------------------------------------------------------------- library: saving, page menu, Tidy signals
+
+chrome.runtime.onMessage.addListener((msg: { type?: string; req?: LibRequest }, sender, sendResponse) => {
+  if (msg?.type !== LIB_OP || !msg.req) return false;
+  const req = msg.req;
+  // A save from a page (the DuckDuckGo skin) shows its card in that page's window.
+  if (req.op === "save" && req.windowId === undefined && sender.tab) req.windowId = sender.tab.windowId;
+  (req.op === "save" && req.card !== false ? saveWithCard(req) : handleLibOp(req)).then(sendResponse, (e: unknown) => sendResponse({ ok: false, error: String(e) }));
+  return true;
+});
+
+function setupMenus(): void {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "strata-save-page", title: "Save page to Strata", contexts: ["page"], documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"] });
+    chrome.contextMenus.create({ id: "strata-save-link", title: "Save link to Strata", contexts: ["link"], targetUrlPatterns: ["http://*/*", "https://*/*"] });
+  });
+}
+chrome.runtime.onInstalled.addListener(setupMenus);
+chrome.runtime.onStartup.addListener(setupMenus);
+
+/** Open the sidebar where the card will show. Must run before any await, while the click still counts. */
+function openPanel(windowId: number | undefined): void {
+  if (windowId === undefined || windowId < 0) return;
+  chrome.sidePanel.open({ windowId }).catch(() => {});
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  openPanel(tab?.windowId);
+  if (info.menuItemId === "strata-save-page" && tab?.id !== undefined) {
+    // The page menu grants activeTab, so the preview can be taken now.
+    void saveWithCard({ op: "save", tabId: tab.id, capture: true });
+  } else if (info.menuItemId === "strata-save-link" && info.linkUrl) {
+    const title = info.selectionText?.trim() || undefined;
+    void (async () => {
+      // The link is saved into the group of the tab it was found in, like a page from that tab.
+      const res = await saveWithCard({ op: "save", url: info.linkUrl, title, windowId: tab?.windowId, tabId: tab?.id });
+      void res;
+    })();
+  }
+});
+
+// Which windows have the sidebar open, for Ctrl B (onOpened/onClosed exist from Chromium 141).
+const panelOpen = new Set<number>();
+const sp = chrome.sidePanel as typeof chrome.sidePanel & {
+  onOpened?: chrome.events.Event<(i: { windowId: number }) => void>;
+  onClosed?: chrome.events.Event<(i: { windowId: number }) => void>;
+  close?: (o: { windowId: number }) => Promise<void>;
+};
+sp.onOpened?.addListener((i) => panelOpen.add(i.windowId));
+sp.onClosed?.addListener((i) => panelOpen.delete(i.windowId));
+
+/**
+ * Save the current tab with the card in the popup under the toolbar. Strata's patch sends Ctrl D and the
+ * address bar star here (as the "save-page" command, with no tab). The popup has to be opened before any
+ * await, while the key press still counts; if it can't open, the card shows in the sidebar instead.
+ */
+function saveFromKey(tab: chrome.tabs.Tab | undefined): void {
+  void chrome.action.setPopup({ popup: "card.html" });
+  const opening = chrome.action.openPopup().then(() => "popup" as const, () => {
+    void chrome.action.setPopup({ popup: "" });
+    return "panel" as const;
+  });
+  void (async () => {
+    const t = tab?.id !== undefined ? tab : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+    if (t?.id === undefined) return;
+    const place = await opening;
+    await saveWithCard({ op: "save", tabId: t.id, capture: true, place });
+  })();
+}
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "save-page") {
+    saveFromKey(tab);
+  } else if (command === "toggle-sidebar") {
+    const windowId = tab?.windowId;
+    if (windowId === undefined || windowId < 0) return;
+    if (panelOpen.has(windowId) && sp.close) void sp.close({ windowId }).catch(() => {});
+    else openPanel(windowId);
+  } else if (command === "find") {
+    // Open the sidebar and put the cursor in its search (the panel reads this key, also when it opens).
+    openPanel(tab?.windowId);
+    void chrome.storage.session.set({ [FIND_KEY]: { at: Date.now(), windowId: tab?.windowId } });
+  }
+});
+
+// "Didn't load last time": only from a real visit, ignoring offline, cancelled and blocked loads.
+const IGNORED_ERRORS = /ERR_(ABORTED|INTERNET_DISCONNECTED|NETWORK_CHANGED|BLOCKED_BY_CLIENT|BLOCKED_BY_ADMINISTRATOR|BLOCKED_BY_RESPONSE|NETWORK_IO_SUSPENDED|CACHE_MISS)/;
+chrome.webNavigation.onErrorOccurred.addListener((d) => {
+  if (d.frameId !== 0 || IGNORED_ERRORS.test(d.error)) return;
+  void markLoad(d.url, Date.now());
+});
+chrome.webNavigation.onCompleted.addListener((d) => {
+  if (d.frameId === 0) void markLoad(d.url, null);
+});
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "strata.thumbs.gc") void thumbsGc();
+});
+chrome.runtime.onStartup.addListener(() => void thumbsGc().catch(() => {}));
+
+// ---------------------------------------------------------------- DuckDuckGo skin (spec 06)
+
+// The content script sends the query and the result addresses; they are matched here against the library
+// and the answer goes back to that page only. Nothing else leaves the browser.
+chrome.runtime.onMessage.addListener((msg: { type?: string; query?: string; urls?: string[]; tabId?: number }, sender, sendResponse) => {
+  if (msg?.type === SERP_SWITCH && typeof msg.tabId === "number") {
+    void chrome.tabs.get(msg.tabId).then(async (t) => {
+      await chrome.tabs.update(msg.tabId!, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    }).catch(() => {});
+    return false;
+  }
+  if (msg?.type !== SERP_MATCH || !sender.tab || !/^https:\/\/duckduckgo\.com\//.test(sender.url ?? "")) return false;
+  void (async () => {
+    const got = await chrome.storage.local.get([META_KEY, SYNC_STATE_KEY]);
+    const meta = normalizeMeta(got[META_KEY]);
+    const map = (got[SYNC_STATE_KEY] as { map?: Record<string, string> } | undefined)?.map ?? {};
+    const lib = flattenLib((await chrome.bookmarks.getTree()) as import("./sync").BNode[], map, meta);
+    const open = new Map((await chrome.tabs.query({})).map((t) => [normalizeUrl(t.url || ""), t.id!]));
+    const hits = libraryHits(msg.query ?? "", lib.pages, meta, 3).map((p) => ({
+      title: p.title, url: p.url, path: p.path, note: meta[p.sid]?.note, tabId: open.get(normalizeUrl(p.url)),
+    }));
+    sendResponse({ library: hits, saved: savedMarks(msg.urls ?? [], lib.pages) });
+  })().catch(() => sendResponse({ library: [], saved: {} }));
+  return true;
+});
+
+// ---------------------------------------------------------------- new tab (design/spec/07)
+
+// Strata Home asks for "Pick up where you left off". Only Strata Home (fixed id) is answered, and only with
+// what its cards show: group name, page count and colour.
+async function readLibrary() {
+  const got = await chrome.storage.local.get([META_KEY, SYNC_STATE_KEY]);
+  const meta = normalizeMeta(got[META_KEY]);
+  const map = (got[SYNC_STATE_KEY] as { map?: Record<string, string> } | undefined)?.map ?? {};
+  return { lib: flattenLib((await chrome.bookmarks.getTree()) as never, map, meta), meta };
+}
+
+chrome.runtime.onMessageExternal.addListener((msg: { type?: string; id?: string; all?: boolean; tabId?: number }, sender, reply) => {
+  if (sender.id !== HOME_ID || !msg || typeof msg !== "object") return;
+  if (msg.type === "strata.pickup") {
+    void readLibrary().then(({ lib, meta }) => reply({ groups: pickupGroups(lib, meta) }), () => reply({ groups: [] }));
+    return true;
+  }
+  if (msg.type === "strata.pickup.open" && typeof msg.id === "string") {
+    const id = msg.id;
+    void (async () => {
+      const { lib } = await readLibrary();
+      if (!lib.byId.has(id)) return reply(false);
+      const tab = typeof msg.tabId === "number" ? await chrome.tabs.get(msg.tabId).catch(() => undefined) : undefined;
+      if (msg.all) {
+        if (tab?.windowId !== undefined) await openGroup(folderNode(lib, id), tab.windowId);
+      } else {
+        // Open the library at that group, in the new tab it was clicked from.
+        await chrome.storage.session.set({ [GOTO_KEY]: { id, at: Date.now() } });
+        if (tab?.id !== undefined) await chrome.tabs.update(tab.id, { url: chrome.runtime.getURL("library.html") });
+      }
+      reply(true);
+    })();
+    return true;
+  }
+});
+
+// Strata groups in the address bar's "Groups" section (needs Strata's omnibox patches; plain Chromium
+// ignores it). Enter switches to an open group or opens a saved one.
+startOmnibox({
+  load,
+  allTabs,
+  readLib: async () => (await readLibrary()).lib,
+  openSaved: (lib, folderId, windowId) => openGroup(folderNode(lib, folderId), windowId),
+  expand: (id) => update((s) => applyOps(s, [["toggleCollapsed", id]])),
+});
+
+// ---------------------------------------------------------------- workspaces (Chromium profiles)
+
+/** Note which workspace this profile is, for sync (its library) and the sidebar header. */
+async function refreshWorkspace(): Promise<void> {
+  const api = workspacesApi();
+  if (!api) return;
+  const list = normalizeWorkspaces(await api.getWorkspaces().catch(() => []));
+  const me = list.find((w) => w.current);
+  if (!me) return;
+  const prev = (await chrome.storage.local.get(WORKSPACE_KEY))[WORKSPACE_KEY] as { sync?: string; name?: string } | undefined;
+  const sync = syncWorkspaceId(me);
+  if (prev?.sync === sync && prev?.name === me.name) return;
+  await chrome.storage.local.set({ [WORKSPACE_KEY]: { id: me.id, name: me.name, sync } });
+}
+chrome.runtime.onStartup.addListener(() => void refreshWorkspace());
+chrome.runtime.onInstalled.addListener(() => void refreshWorkspace());
+void refreshWorkspace();

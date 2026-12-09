@@ -7,6 +7,10 @@
 import { decide, dur, type Decision, type Policy } from "./policy";
 import { browserName, IDLE_S, siteOf, step, batch, type Stretch, type TrackState } from "./tracking";
 import type { Fetched, Msg, Status } from "./messages";
+import { HOME_ID } from "../../shared/ids";
+import { startUiSync } from "../../shared/ui-sync";
+
+startUiSync();
 
 const NAME = browserName(navigator.userAgent, (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands);
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -335,4 +339,36 @@ void look();
 // Ctrl+Shift+S (the kit's binding) opens the Soros side panel in this window.
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "open-panel" && tab?.windowId !== undefined) void chrome.sidePanel.open({ windowId: tab.windowId });
+});
+
+// ---------------------------------------------------------------- new tab (design/spec/07)
+
+// Strata Home's focus line. Only Strata Home (fixed id) is answered, and only with what the line shows:
+// whether Soros is set up, the session running now, and minutes on task today (cached for a minute).
+let onTaskCache: { at: number; minutes: number | null } | null = null;
+
+async function focusToday(): Promise<{ configured: boolean; now: { name: string; until: number | null } | null; onTaskMinutes: number | null }> {
+  const s = await status();
+  if (!s.configured) return { configured: false, now: null, onTaskMinutes: null };
+  const cur = s.policy?.data.current;
+  const until = cur?.until ? Date.parse(cur.until) : NaN;
+  const now = cur ? { name: `${cur.icon ?? ""} ${cur.name}`.trim(), until: until > Date.now() ? until : null } : null;
+  if (!onTaskCache || Date.now() - onTaskCache.at > 60_000) {
+    const r = (await fetched(api("?timeline=false"))) as Fetched<{ totals?: Record<string, number> }>;
+    onTaskCache = { at: Date.now(), minutes: r.ok ? r.data.totals?.on_task_minutes ?? null : null };
+  }
+  return { configured: true, now, onTaskMinutes: onTaskCache.minutes };
+}
+
+chrome.runtime.onMessageExternal.addListener((msg: { type?: string }, sender, reply) => {
+  if (sender.id !== HOME_ID || !msg || typeof msg !== "object") return;
+  if (msg.type === "strata.focus.today") {
+    void focusToday().then(reply, () => reply(null));
+    return true;
+  }
+  if (msg.type === "strata.focus.open") {
+    // "Start focus" on the new tab opens Soros's own popup, where a session is started as usual.
+    void chrome.action.openPopup().then(() => reply(true), () => reply(false));
+    return true;
+  }
 });

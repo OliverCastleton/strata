@@ -1,0 +1,34 @@
+--- a/extensions/common/extension_features.cc
++++ b/extensions/common/extension_features.cc
+@@ -212,7 +212,9 @@
+              "DeclarativeNetRequestSafeDynamicRules",
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kExperimentalOmniboxLabs, base::FEATURE_DISABLED_BY_DEFAULT);
++// Strata: on, so the Strata sidebar can add its groups to the address bar
++// ("omnibox.directInput"). Only extensions with that permission are affected.
++BASE_FEATURE(kExperimentalOmniboxLabs, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kDeclarativeNetRequestResponseHeaderMatching,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+--- a/chrome/browser/autocomplete/unscoped_extension_provider_delegate_impl.cc
++++ b/chrome/browser/autocomplete/unscoped_extension_provider_delegate_impl.cc
+@@ -116,6 +116,18 @@
+   // 3) if the provider is done. since this provider allows post done updates,
+   //    it will only be done if the user closes the omnibox, arrows down in the
+   //    omnibox, or if all extensions have returned suggestions.
++  // Strata: an extension that has nothing to add still answers. With one
++  // unscoped extension, that answer ends the request, so the address bar
++  // doesn't wait for suggestions that will never come.
++  if (request_id == current_request_id_ && suggestions.empty() &&
++      !provider_->done() &&
++      provider_->GetTemplateURLService()->GetUnscopedModeExtensionIds().size() ==
++          1) {
++    provider_->set_done(true);
++    provider_->NotifyListeners(false);
++    return;
++  }
++
+   if (request_id != current_request_id_ ||
+       extension_id_to_group_id_map_.contains(extension_id) ||
+       provider_->done() || suggestions.empty()) {

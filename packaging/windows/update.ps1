@@ -32,20 +32,29 @@ if (Test-Path $extDir) { Remove-Item $extDir -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $extDir
 $list = (Get-ChildItem $extDir -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'manifest.json') } |
   ForEach-Object { $_.FullName }) -join ','
-$flag = "--load-extension=`"$list`""
+# --extension-mime-request-handling lets the bundled Chromium Web Store install extensions.
+$flag = "--extension-mime-request-handling=always-prompt-for-install --load-extension=`"$list`""
 $ico = Join-Path $root 'strata.ico'
 Copy-Item (Join-Path $extDir 'icons\strata.ico') $ico -Force
 Write-Host "Bundled extensions: $((Get-Content (Join-Path $extDir 'VERSIONS.txt')) -join '; ')"
 
 # Chromium loads command-line extensions only when started with the flag, so add it
 # to the shortcuts and to the commands Windows uses to open links and files.
-$strip = '\s*--load-extension=("[^"]*"|\S+)'
+$strip = '\s*--(load-extension|extension-mime-request-handling)=("[^"]*"|\S+)'
 
 $shell = New-Object -ComObject WScript.Shell
 $places = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'),
   (Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'))
 foreach ($place in $places) {
   if (-not (Test-Path $place)) { continue }
+  # Releases before r2 named the shortcuts "Chromium". Once the installer has made the
+  # "Strata" one, drop the old one so there aren't two (a pinned taskbar one is kept).
+  $old = Join-Path $place 'Chromium.lnk'
+  if ((Test-Path $old) -and (Test-Path (Join-Path $place 'Strata.lnk')) -and ($place -notlike '*User Pinned*') -and
+      ($shell.CreateShortcut($old).TargetPath -ieq $exe)) {
+    Remove-Item $old -Force
+    Write-Host "Removed old shortcut $old"
+  }
   Get-ChildItem $place -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
     $lnk = $shell.CreateShortcut($_.FullName)
     if ($lnk.TargetPath -ieq $exe) {

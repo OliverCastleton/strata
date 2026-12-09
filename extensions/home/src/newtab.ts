@@ -1,6 +1,7 @@
 // Strata's new tab page, on the Strata design kit.
 
-import { ENGINES, clockText, destination, normalizeHome, tileLabel, tiles, type EngineId, type HomePrefs } from "./home";
+import { ENGINES, clockText, destination, focusLine, greetingText, normalizeHome, tileLabel, tiles, type EngineId, type HomePrefs } from "./home";
+import { SIDEBAR_ID, SOROS_ID } from "../../shared/ids";
 import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, loadPrefs, savePrefs } from "../../shared/ui";
 
 const KEY = "strata.home";
@@ -71,6 +72,10 @@ async function settingsMenu(): Promise<void> {
     })),
     { sep: true },
     { label: "24-hour clock", checked: prefs.clock24, action: () => void saveHome({ ...prefs, clock24: !prefs.clock24 }).then(tick) },
+    { label: "Greeting", checked: prefs.greeting, action: () => void saveHome({ ...prefs, greeting: !prefs.greeting }).then(tick) },
+    { label: prefs.name ? "Change your name in the greeting" : "Add your name to the greeting", action: editName },
+    { label: "Pick up where you left off", checked: prefs.pickup, action: () => void saveHome({ ...prefs, pickup: !prefs.pickup }).then(render) },
+    { label: "Focus line", checked: prefs.focus, action: () => void saveHome({ ...prefs, focus: !prefs.focus }).then(render) },
     ...(prefs.hidden.length
       ? [{ label: `Show ${prefs.hidden.length} hidden site${prefs.hidden.length > 1 ? "s" : ""}`, action: () => void saveHome({ ...prefs, hidden: [] }).then(render) }]
       : []),
@@ -85,9 +90,33 @@ async function settingsMenu(): Promise<void> {
 
 // ---------------------------------------------------------------- page
 
+function editName(): void {
+  const input = $<HTMLInputElement>("greet-edit");
+  $("greet").hidden = true;
+  input.hidden = false;
+  input.value = prefs.name;
+  input.focus();
+  const finish = (keep: boolean) => {
+    input.onkeydown = input.onblur = null;
+    input.hidden = true;
+    if (keep) void saveHome({ ...prefs, name: input.value.trim().slice(0, 40), greeting: true }).then(tick);
+    else tick();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") finish(true);
+    else if (e.key === "Escape") finish(false);
+  };
+  input.onblur = () => finish(true);
+}
+
 function tick(): void {
   const now = new Date();
   $("clock").textContent = clockText(now, prefs.clock24);
+  const greet = $("greet");
+  if ($("greet-edit").hidden) {
+    greet.hidden = !prefs.greeting;
+    greet.textContent = greetingText(now, prefs.name);
+  }
   $("date").textContent = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 }
 
@@ -147,10 +176,62 @@ async function renderClosed(): Promise<void> {
   $("closed-box").hidden = !cards.length;
 }
 
+// ---------------------------------------------------------------- cards from the other Strata extensions
+
+/** Ask another bundled Strata extension (fixed id). Undefined if it is missing, off or doesn't answer. */
+async function askPeer<T>(id: string, msg: object): Promise<T | undefined> {
+  try {
+    return (await Promise.race([chrome.runtime.sendMessage(id, msg), new Promise((r) => setTimeout(() => r(undefined), 1500))])) as T | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface Pickup { id: string; name: string; count: number; color: string }
+
+async function renderPickup(): Promise<void> {
+  const box = $("pickup-box");
+  const got = prefs.pickup ? await askPeer<{ groups?: Pickup[] }>(SIDEBAR_ID, { type: "strata.pickup" }) : undefined;
+  const groups = (got?.groups ?? []).filter((g) => g && typeof g.name === "string").slice(0, 4);
+  box.hidden = !groups.length;
+  const me = await chrome.tabs.getCurrent();
+  const open = (g: Pickup, all: boolean) => void askPeer(SIDEBAR_ID, { type: "strata.pickup.open", id: g.id, all, tabId: me?.id });
+  $("pickup").style.gridTemplateColumns = `repeat(${Math.min(Math.max(groups.length, 1), 4) === 4 ? 4 : 3}, minmax(0, 1fr))`;
+  $("pickup").replaceChildren(
+    ...groups.map((g) => {
+      const stack = h("span", { className: `st-stack st-g-${/^[a-z]+$/.test(g.color) ? g.color : "grey"}`, attrs: { "aria-hidden": "true" } }, h("i"), h("i"), h("i"));
+      const count = Math.max(0, Math.floor(Number(g.count) || 0));
+      const main = h(
+        "button",
+        { type: "button", className: "ho-pick-main", title: `Open ${g.name} in the library` },
+        stack,
+        h("strong", { textContent: g.name }),
+      );
+      main.addEventListener("click", () => open(g, false));
+      const all = h("button", { type: "button", className: "st-btn st-btn-quiet", textContent: "Open all", title: `Open all ${count} as a tab group` });
+      all.addEventListener("click", () => open(g, true));
+      return h("div", { className: "st-card ho-pick" }, main, h("div", { className: "ho-pick-foot" }, h("span", { className: "st-muted", textContent: `${count} ${count === 1 ? "page" : "pages"}` }), all));
+    }),
+  );
+}
+
+interface FocusToday { configured: boolean; now: { name: string; until: number | null } | null; onTaskMinutes: number | null }
+
+async function renderFocus(): Promise<void> {
+  const box = $("focus-box");
+  const f = prefs.focus ? await askPeer<FocusToday | null>(SOROS_ID, { type: "strata.focus.today" }) : undefined;
+  box.hidden = !f?.configured;
+  if (!f?.configured) return;
+  $("focus-text").textContent = focusLine(f, Date.now());
+  const btn = $("focus-start");
+  btn.hidden = !!f.now?.until;
+  btn.replaceChildren(icon("play", 13), "Start focus");
+}
+
 async function render(): Promise<void> {
   $("engine").textContent = ENGINES[prefs.engine].name;
   $<HTMLInputElement>("q").placeholder = `Search ${ENGINES[prefs.engine].name} or type an address`;
-  await Promise.all([renderTiles(), renderClosed()]);
+  await Promise.all([renderTiles(), renderClosed(), renderPickup(), renderFocus()]);
 }
 
 async function main(): Promise<void> {
@@ -167,8 +248,13 @@ async function main(): Promise<void> {
     const url = destination($<HTMLInputElement>("q").value, prefs.engine);
     if (url) location.href = url;
   });
+  $("focus-start").addEventListener("click", async () => {
+    const ok = await askPeer<boolean>(SOROS_ID, { type: "strata.focus.open" });
+    if (!ok) $("focus-text").textContent = "Open Soros from the toolbar (Ctrl Shift S) to start";
+  });
   tick();
   setInterval(tick, 1000);
+  setInterval(() => void renderFocus(), 60_000);
   await render();
   $("q").focus();
 }

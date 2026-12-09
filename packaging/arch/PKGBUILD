@@ -21,7 +21,7 @@ sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 package() {
   install -d "$pkgdir/opt/strata"
   tar -xJf "$srcdir/$_tarball" -C "$pkgdir/opt/strata" --strip-components=1
-  # Bundled extensions (Sidebar, Home, Soros for Strata, uBlock Origin Lite), loaded by the launcher.
+  # Bundled extensions (Sidebar, Home, Soros for Strata, PiP, uBlock Origin Lite, Chromium Web Store), loaded by the launcher.
   install -d "$pkgdir/opt/strata/extensions"
   unzip -q "$srcdir/strata-extensions.zip" -d "$pkgdir/opt/strata/extensions"
   install -Dm755 "$srcdir/strata.sh" "$pkgdir/usr/bin/strata"

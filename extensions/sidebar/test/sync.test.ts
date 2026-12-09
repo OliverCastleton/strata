@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canon, checkServer, flattenBookmarks, groupItems, lastSyncText, localChanges, localRoots, nextBase,
-  normalizeSyncState, parentsFirst, remoteToApply, type BNode, type Row,
+  isKnownKind, metaItems, normalizeSyncState, parentsFirst, remoteToApply, type BNode, type Row,
 } from "../src/sync";
 
 const tree: BNode[] = [{
@@ -96,5 +96,43 @@ describe("sync", () => {
     expect(lastSyncText(undefined, now)).toBe("Not synced yet");
     expect(lastSyncText({ at: now - 3 * 60_000, ok: true, sent: 1, got: 0 }, now)).toBe("Synced 3 min ago");
     expect(lastSyncText({ at: now, ok: false, error: "offline", sent: 0, got: 0 }, now)).toBe("Sync failed just now: offline");
+  });
+});
+
+describe("rows of kinds this build doesn't know", () => {
+  // A newer Strata may sync other kinds. This build must leave them alone, never send them back as deleted.
+  const meta = { kind: "future", id: "abc", data: { note: "n" }, deleted: false, changed_at: "2026-12-07T10:00:00Z", device: "PC", seq: 2 } as unknown as Row;
+
+  it("knows bookmark, group and meta only", () => {
+    expect(isKnownKind("bookmark")).toBe(true);
+    expect(isKnownKind("group")).toBe(true);
+    expect(isKnownKind("meta")).toBe(true);
+    expect(isKnownKind("future")).toBe(false);
+  });
+
+  it("pulls an unknown row, then pushes no change for it", () => {
+    const state = normalizeSyncState({});
+    const todo = remoteToApply([meta], state.base);
+    expect(todo).toEqual([]);
+    const base = nextBase(state.base, [], [], [meta]);
+    expect(base).toEqual({});
+    expect(localChanges([], { ...state, base }, Date.now())).toEqual([]);
+  });
+
+  it("never tombstones an unknown kind an earlier build already recorded", () => {
+    const state = normalizeSyncState({ base: { "future:abc": canon({ note: "n" }) } });
+    expect(localChanges([], state, Date.now())).toEqual([]);
+    expect(nextBase(state.base, [], [], [])).toEqual({});
+  });
+
+  it("ignores an unknown tombstone", () => {
+    const gone = { ...meta, deleted: true } as Row;
+    expect(remoteToApply([gone], { "future:abc": "x" })).toEqual([]);
+  });
+});
+
+describe("library metadata items", () => {
+  it("syncs non-empty entries by sync id", () => {
+    expect(metaItems({ a: { note: "x" }, b: {} })).toEqual([{ kind: "meta", id: "a", data: { note: "x" } }]);
   });
 });

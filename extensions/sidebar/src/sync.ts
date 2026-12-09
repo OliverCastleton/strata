@@ -14,7 +14,15 @@ export const SYNC_KEY = "strata.sync";             // settings
 export const SYNC_STATE_KEY = "strata.sync.state"; // cursor, base, bookmark id map, dirty times, last result
 export const SYNC_NOW = "strata.sync.now";
 
-export type Kind = "bookmark" | "group";
+export type Kind = "bookmark" | "group" | "meta";
+
+/**
+ * The kinds this build understands. Rows of any other kind (written by a newer Strata) are left alone:
+ * never applied, never kept in the base and never sent back as deleted, so an older build can't erase them.
+ */
+export const KNOWN_KINDS: readonly Kind[] = ["bookmark", "group", "meta"];
+export const isKnownKind = (k: unknown): k is Kind => (KNOWN_KINDS as readonly unknown[]).includes(k);
+const knownKey = (key: string) => isKnownKind(key.slice(0, key.indexOf(":")));
 
 export interface SyncSettings {
   server: string;
@@ -40,6 +48,8 @@ export interface SyncState {
   /** "kind:id" -> when it changed locally, for changes not pushed yet. */
   dirty: Record<string, number>;
   last?: SyncResult;
+  /** The Soros workspace (library) this state belongs to; "" = the first one. */
+  workspace?: string;
 }
 
 export interface Item {
@@ -99,6 +109,7 @@ export function normalizeSyncState(raw: unknown): SyncState {
     map: obj(r.map) as Record<string, string>,
     dirty: obj(r.dirty) as Record<string, number>,
     last: r.last,
+    workspace: typeof r.workspace === "string" ? r.workspace : "",
   };
 }
 
@@ -175,6 +186,13 @@ export function flattenBookmarks(tree: BNode[], map: Record<string, string>, new
   return { items, map: next };
 }
 
+/** Library metadata, one item per bookmark or folder (by its sync id). Empty entries aren't synced. */
+export function metaItems(store: Record<string, object>): Item[] {
+  return Object.entries(store)
+    .filter(([, m]) => m && Object.keys(m).length > 0)
+    .map(([id, data]) => ({ kind: "meta" as const, id, data }));
+}
+
 export function groupItems(saved: SavedGroup[]): Item[] {
   return saved.map((g) => ({ kind: "group" as const, id: g.id, data: g }));
 }
@@ -190,7 +208,7 @@ export function localChanges(items: Item[], state: SyncState, now: number): Chan
     if (state.base[key] !== canon(it.data)) out.push({ kind: it.kind, id: it.id, data: it.data, deleted: false, changed_at: when(key) });
   }
   for (const key of Object.keys(state.base)) {
-    if (seen.has(key)) continue;
+    if (seen.has(key) || !knownKey(key)) continue;
     const [kind, id] = splitKey(key);
     out.push({ kind, id, deleted: true, changed_at: when(key) });
   }
@@ -205,6 +223,7 @@ export function splitKey(key: string): [Kind, string] {
 /** Server rows that differ from what this browser already has (its own pushes come back equal and are skipped). */
 export function remoteToApply(rows: Row[], base: Record<string, string>): Row[] {
   return rows.filter((r) => {
+    if (!isKnownKind(r.kind)) return false;
     const have = base[itemKey(r.kind, r.id)];
     return r.deleted ? have !== undefined : have !== canon(r.data);
   });
@@ -212,15 +231,17 @@ export function remoteToApply(rows: Row[], base: Record<string, string>): Row[] 
 
 /** The base after a sync: pushed changes that the server kept, then everything applied from the server. */
 export function nextBase(base: Record<string, string>, pushed: Change[], ignored: string[], applied: Row[]): Record<string, string> {
-  const out = { ...base };
+  // Unknown kinds are dropped, including any an earlier build recorded.
+  const out = Object.fromEntries(Object.entries(base).filter(([k]) => knownKey(k)));
   const lost = new Set(ignored);
   for (const c of pushed) {
     const key = itemKey(c.kind, c.id);
-    if (lost.has(key)) continue;
+    if (lost.has(key) || !isKnownKind(c.kind)) continue;
     if (c.deleted) delete out[key];
     else out[key] = canon(c.data);
   }
   for (const r of applied) {
+    if (!isKnownKind(r.kind)) continue;
     const key = itemKey(r.kind, r.id);
     if (r.deleted) delete out[key];
     else out[key] = canon(r.data);
