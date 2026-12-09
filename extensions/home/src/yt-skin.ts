@@ -4,23 +4,29 @@
 // draws for that mode still fit; only the colours come from the skin. Off switch: the gear menu on Strata's
 // YouTube page ("YouTube in your skin").
 
-import { normalizePrefs, type UiPrefs } from "../../shared/ui";
+import { baseSkin, normalizePrefs, tokenOverrides, type UiPrefs } from "../../shared/ui";
 import { UI_KEY } from "../../shared/ui-sync";
 import { YT_KEY, normalizeYt } from "./yt";
 
 export interface SkinAttrs {
   skin: string;
   theme: "dark" | "light";
+  /** Token overrides (the Omarchy skin's colours). */
+  vars: Record<string, string>;
 }
 
 /** The attributes <html> should carry, or null when YouTube keeps its own colours. */
 export function skinAttrs(ui: UiPrefs, on: boolean, ytDark: boolean): SkinAttrs | null {
   if (!on) return null;
-  return { skin: ui.skin, theme: ytDark ? "dark" : "light" };
+  return { skin: baseSkin(ui), theme: ytDark ? "dark" : "light", vars: tokenOverrides(ui) };
 }
+
+let varNames: string[] = [];
 
 export function applySkinAttrs(root: HTMLElement, a: SkinAttrs | null): void {
   const d = root.dataset;
+  for (const n of varNames) root.style.removeProperty(n);
+  varNames = [];
   if (!a) {
     if (d.strataSkin === undefined) return;
     delete d.strataSkin;
@@ -31,6 +37,8 @@ export function applySkinAttrs(root: HTMLElement, a: SkinAttrs | null): void {
   if (d.skin !== a.skin) d.skin = a.skin;
   if (d.theme !== a.theme) d.theme = a.theme;
   if (d.strataSkin !== "") d.strataSkin = "";
+  for (const [n, v] of Object.entries(a.vars)) root.style.setProperty(n, v);
+  varNames = Object.keys(a.vars);
 }
 
 /** Content script side: keep <html> in step with the skin, the switch and YouTube's dark mode. */

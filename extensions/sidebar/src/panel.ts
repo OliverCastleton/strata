@@ -39,7 +39,7 @@ import {
   tabsBelow, tabsIn, treeKey, visibleRows, activeUnder, type Anchor, type Row, type TreeKey,
 } from "./tree";
 import {
-  SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
+  skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
 } from "../../shared/ui";
 
 let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
@@ -585,7 +585,7 @@ async function skinMenu(x: number, y: number): Promise<void> {
   const serp = normalizeSerp((await chrome.storage.local.get(SERP_KEY))[SERP_KEY]);
   openMenu(x, y, [
     { head: "Skin" },
-    ...SKINS.map((s): MenuEntry => ({ label: SKIN_LABELS[s], checked: p.skin === s, action: () => void savePrefs({ ...p, skin: s }) })),
+    ...skinChoices(p).map((s): MenuEntry => ({ label: s.label, checked: p.skin === s.value, action: () => void savePrefs({ ...p, skin: s.value }) })),
     { sep: true },
     { head: "Theme" },
     ...THEMES.map((t): MenuEntry => ({ label: THEME_LABELS[t], checked: p.theme === t, action: () => void savePrefs({ ...p, theme: t }) })),

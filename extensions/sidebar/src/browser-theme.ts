@@ -8,7 +8,8 @@
 // so a theme picked by hand in the browser stays until the skin changes.
 
 import { UI_KEY } from "../../shared/ui-sync";
-import { normalizePrefs, type Skin, type UiPrefs } from "../../shared/ui";
+import { baseSkin, normalizePrefs, type Skin, type UiPrefs } from "../../shared/ui";
+import { seedOf } from "../../shared/omarchy";
 
 export type ColorScheme = "system" | "light" | "dark";
 export type ColorVariant = "tonal_spot" | "neutral" | "vibrant" | "expressive";
@@ -30,7 +31,13 @@ export const SKIN_SEEDS: Record<Skin, { color: number; variant: ColorVariant }> 
 export const APPLIED_KEY = "strata.browserTheme";
 
 export function browserThemeFor(prefs: UiPrefs): BrowserTheme {
-  const seed = SKIN_SEEDS[prefs.skin];
+  // The Omarchy skin seeds the browser with Omarchy's own browser colour (chromium.theme), as Omarchy does
+  // for Chromium. On Omarchy its BrowserThemeColor policy usually themes the frame anyway; this keeps the
+  // two the same and also works where that policy isn't set.
+  if (prefs.skin === "omarchy" && prefs.palette) {
+    return { color: seedOf(prefs.palette), variant: "tonal_spot", colorScheme: prefs.palette.light ? "light" : "dark" };
+  }
+  const seed = SKIN_SEEDS[baseSkin(prefs)];
   return { color: seed.color, variant: seed.variant, colorScheme: prefs.theme };
 }
 

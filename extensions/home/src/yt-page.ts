@@ -43,7 +43,7 @@ import {
   type YtPrefs,
 } from "./yt";
 import { NOW_KEY, clock, type NowPlaying, type QueueItem } from "./player";
-import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs } from "../../shared/ui";
+import { skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs } from "../../shared/ui";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 let prefs: YtPrefs;
@@ -660,7 +660,7 @@ async function settingsMenu(): Promise<void> {
     { label: "YouTube's own homepage", action: () => (location.href = "https://www.youtube.com/?app=desktop") },
     { sep: true },
     { head: "Skin" },
-    ...SKINS.map((s): Entry => ({ label: SKIN_LABELS[s], checked: ui.skin === s, action: () => void savePrefs({ ...ui, skin: s }) })),
+    ...skinChoices(ui).map((s): Entry => ({ label: s.label, checked: ui.skin === s.value, action: () => void savePrefs({ ...ui, skin: s.value }) })),
     { sep: true },
     { head: "Theme" },
     ...THEMES.map((t): Entry => ({ label: THEME_LABELS[t], checked: ui.theme === t, action: () => void savePrefs({ ...ui, theme: t }) })),

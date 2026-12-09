@@ -62,6 +62,12 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   windows keep Chromium's bookmark bubble), and `Ctrl Shift A` opens the sidebar's search instead of Chromium's
   tab search. In plain Chromium those two keep their Chromium meaning; set any key at
   chrome://extensions/shortcuts.
+- Omarchy skin (Strata's Arch package on Omarchy): a fifth skin, "Omarchy", takes its colours from the current
+  Omarchy theme and follows it when you switch themes (checked on window focus and once a minute). Strata picks
+  it the first time it finds Omarchy; after that the skin menu is yours. The sidebar reads the theme through
+  the package's native host (`packaging/arch/strata-omarchy-host`, reads `~/.config/omarchy/current/theme`
+  only) and passes the colours to Home and Soros with the shared skin. The window frame follows Omarchy's own
+  browser-colour policy, which Strata reads like Chromium; a `theme-set` hook refreshes a running Strata.
 - Address bar (Strata only): typed text gets sections like the sidebar's search, each under a header:
   the first row (what Enter opens), then "Open now" (up to 3), "Saved" (5), "Groups" (2), "History" (3)
   and "Web" (1). Chromium does the sorting (`patches/strata/omnibox/sectioned-dropdown.patch`); this

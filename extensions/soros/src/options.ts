@@ -1,6 +1,6 @@
 import { checkServer } from "./tracking";
 import { ask } from "./messages";
-import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, layersMark, savePrefs, type Skin, type ThemePref } from "../../shared/ui";
+import { THEMES, THEME_LABELS, applyKit, h, layersMark, loadPrefs, savePrefs, skinChoices, type SkinPref, type ThemePref } from "../../shared/ui";
 
 const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 const status = (text: string, cls = "") => {
@@ -47,11 +47,12 @@ document.getElementById("mark")!.append(layersMark(22));
 void applyKit().then((prefs) => {
   const skin = document.getElementById("skin") as HTMLSelectElement;
   const theme = document.getElementById("theme") as HTMLSelectElement;
-  skin.append(...SKINS.map((k) => h("option", { value: k, textContent: SKIN_LABELS[k] })));
+  skin.append(...skinChoices(prefs).map((k) => h("option", { value: k.value, textContent: k.label })));
   theme.append(...THEMES.map((k) => h("option", { value: k, textContent: THEME_LABELS[k] })));
   skin.value = prefs.skin;
   theme.value = prefs.theme;
-  const save = () => void savePrefs({ skin: skin.value as Skin, theme: theme.value as ThemePref });
+  // Keep the stored Omarchy colours (and anything else) when only the skin or theme changes.
+  const save = () => void loadPrefs().then((now) => savePrefs({ ...now, skin: skin.value as SkinPref, theme: theme.value as ThemePref }));
   skin.addEventListener("change", save);
   theme.addEventListener("change", save);
 });

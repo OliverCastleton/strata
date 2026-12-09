@@ -3,6 +3,7 @@
 // design/ and are copied into each extension's dist/kit/ by build.mjs.
 
 import { UI_KEY, broadcastPrefs } from "./ui-sync";
+import { OMARCHY_BASE_SKIN, normalizePalette, omarchyTokens, type OmarchyPalette } from "./omarchy";
 
 export const SKINS = ["dune", "basalt", "slate", "mica"] as const;
 export type Skin = (typeof SKINS)[number];
@@ -21,9 +22,14 @@ export const THEME_LABELS: Record<ThemePref, string> = {
   light: "Light",
 };
 
+/** A kit skin, or "omarchy": colours from the current Omarchy theme (see omarchy.ts). */
+export type SkinPref = Skin | "omarchy";
+
 export interface UiPrefs {
-  skin: Skin;
+  skin: SkinPref;
   theme: ThemePref;
+  /** The Omarchy theme's colours, kept current by the sidebar where Omarchy is installed. */
+  palette?: OmarchyPalette;
 }
 
 const KEY = UI_KEY;
@@ -31,9 +37,11 @@ export const DEFAULT_PREFS: UiPrefs = { skin: "dune", theme: "system" };
 
 export function normalizePrefs(raw: unknown): UiPrefs {
   const r = (raw ?? {}) as Partial<UiPrefs>;
+  const palette = normalizePalette(r.palette);
   return {
-    skin: SKINS.includes(r.skin as Skin) ? (r.skin as Skin) : DEFAULT_PREFS.skin,
+    skin: SKINS.includes(r.skin as Skin) || r.skin === "omarchy" ? (r.skin as SkinPref) : DEFAULT_PREFS.skin,
     theme: THEMES.includes(r.theme as ThemePref) ? (r.theme as ThemePref) : DEFAULT_PREFS.theme,
+    ...(palette ? { palette } : {}),
   };
 }
 
@@ -58,6 +66,41 @@ function osName(): "windows" | "linux" {
   return /Win/i.test(navigator.userAgent) ? "windows" : "linux";
 }
 
+/** The kit skin whose CSS applies (the Omarchy skin sits on Slate). */
+export function baseSkin(p: UiPrefs): Skin {
+  return p.skin === "omarchy" ? OMARCHY_BASE_SKIN : p.skin;
+}
+
+/** Light or dark: the Omarchy skin follows the Omarchy theme, the others the preference. */
+export function themeOf(p: UiPrefs, systemDark: boolean): "dark" | "light" {
+  if (p.skin === "omarchy" && p.palette) return p.palette.light ? "light" : "dark";
+  return resolveTheme(p.theme, systemDark);
+}
+
+/** Skins to offer: the kit's four, plus Omarchy where its colours are known. */
+export function skinChoices(p: UiPrefs): { value: SkinPref; label: string }[] {
+  const out: { value: SkinPref; label: string }[] = SKINS.map((s) => ({ value: s, label: SKIN_LABELS[s] }));
+  if (p.palette || p.skin === "omarchy") out.push({ value: "omarchy", label: "Omarchy" });
+  return out;
+}
+
+/** Token overrides (inline custom properties) for the Omarchy skin; empty for the others. */
+export function tokenOverrides(p: UiPrefs): Record<string, string> {
+  return p.skin === "omarchy" && p.palette ? omarchyTokens(p.palette) : {};
+}
+
+const painted = new WeakMap<HTMLElement, string[]>();
+
+/** Set data-skin / data-theme and the Omarchy colours on `root`. */
+export function paintKit(root: HTMLElement, p: UiPrefs, systemDark: boolean): void {
+  root.dataset.skin = baseSkin(p);
+  root.dataset.theme = themeOf(p, systemDark);
+  for (const name of painted.get(root) ?? []) root.style.removeProperty(name);
+  const vars = tokenOverrides(p);
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+  painted.set(root, Object.keys(vars));
+}
+
 /**
  * Put data-skin / data-theme / data-os on `root` and keep them current when
  * the stored preference or the system theme changes.
@@ -66,8 +109,7 @@ export async function applyKit(root: HTMLElement = document.documentElement): Pr
   const media = matchMedia("(prefers-color-scheme: dark)");
   let prefs = await loadPrefs();
   const apply = () => {
-    root.dataset.skin = prefs.skin;
-    root.dataset.theme = resolveTheme(prefs.theme, media.matches);
+    paintKit(root, prefs, media.matches);
     root.dataset.os = osName();
   };
   apply();

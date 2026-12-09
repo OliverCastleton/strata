@@ -1,0 +1,8 @@
+#!/bin/bash
+# Omarchy "theme-set" hook (install.sh links it to ~/.config/omarchy/hooks/theme-set.d/strata).
+# Omarchy has just written the new browser colour to /etc/chromium/policies/managed/color.json, which
+# Strata reads, but it only refreshes browsers named "chromium". This refreshes a running Strata too, so
+# the window frame changes right away. The Strata pages pick up the new colours themselves.
+if pgrep -f '^/opt/strata/chrome' >/dev/null 2>&1; then
+  /usr/bin/strata --refresh-platform-policy --no-startup-window >/dev/null 2>&1 &
+fi
