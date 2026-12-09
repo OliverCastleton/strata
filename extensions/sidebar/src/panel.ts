@@ -615,6 +615,7 @@ async function skinMenu(x: number, y: number): Promise<void> {
       action: () => void chrome.storage.local.set({ [SERP_KEY]: { ...serp, off: !serp.off } }),
     },
     { label: "Sync bookmarks and groups…", icon: "reset", action: () => void chrome.runtime.openOptionsPage() },
+    { label: "Keyboard shortcuts…", icon: "settings", action: () => void chrome.tabs.create({ url: chrome.runtime.getURL("shortcuts.html") }) },
   ], { onReturn: () => $("#skin").focus() });
 }
 

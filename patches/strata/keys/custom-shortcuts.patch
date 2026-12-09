@@ -1,0 +1,253 @@
+--- a/chrome/common/extensions/api/strata.idl
++++ b/chrome/common/extensions/api/strata.idl
+@@ -35,6 +35,29 @@
+ 
+   callback WorkspacesCallback = void(Workspace[] workspaces);
+ 
++  // A key combination: a Windows virtual-key code (VK_*, as Chromium's
++  // ui::KeyboardCode) and modifier flags (2 Shift, 4 Ctrl, 8 Alt, 16 Meta).
++  dictionary ShortcutKey {
++    long keyCode;
++    long modifiers;
++  };
++
++  // The keys bound to one browser command (an IDC_* command id).
++  dictionary Shortcut {
++    long command;
++    ShortcutKey[] keys;
++  };
++
++  dictionary Shortcuts {
++    // The browser's own bindings on this platform.
++    Shortcut[] defaults;
++    // The user's changes. A command listed here uses exactly these keys (none
++    // means it has no shortcut); a key listed here stops doing anything else.
++    Shortcut[] custom;
++  };
++
++  callback ShortcutsCallback = void(Shortcuts shortcuts);
++
+   interface Functions {
+     // Sets the browser's color theme, replacing any installed theme.
+     // |callback|: Returns a Promise which resolves once the theme is applied.
+@@ -54,5 +77,14 @@
+     // Creates a workspace with this name and opens a window in it.
+     // |callback|: Returns a Promise which resolves once creation started.
+     static void createWorkspace(DOMString name, optional VoidCallback callback);
++
++    // The browser's keyboard shortcuts and the user's changes to them.
++    // |callback|: Returns a Promise which resolves with both lists.
++    static void getShortcuts(ShortcutsCallback callback);
++
++    // Replaces the user's changes. Windows opened afterwards use them (already
++    // open windows keep their keys until they're closed).
++    // |callback|: Returns a Promise which resolves once they're saved.
++    static void setShortcuts(Shortcut[] custom, optional VoidCallback callback);
+   };
+ };
+--- a/chrome/browser/extensions/api/strata/BUILD.gn
++++ b/chrome/browser/extensions/api/strata/BUILD.gn
+@@ -21,7 +21,9 @@
+     "//chrome/browser/profiles:profile_manager",
+     "//chrome/browser/profiles:profile_util",
+     "//chrome/browser/themes",
++    "//chrome/browser/ui:accelerator_table",
+     "//chrome/common/extensions/api",
++    "//components/prefs",
+     "//skia",
+     "//ui/base/mojom",
+   ]
+--- a/chrome/browser/extensions/api/strata/strata_api.h
++++ b/chrome/browser/extensions/api/strata/strata_api.h
+@@ -50,6 +50,26 @@
+   ResponseAction Run() override;
+ };
+ 
++class StrataGetShortcutsFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.getShortcuts", UNKNOWN)
++  StrataGetShortcutsFunction() = default;
++
++ private:
++  ~StrataGetShortcutsFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class StrataSetShortcutsFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.setShortcuts", UNKNOWN)
++  StrataSetShortcutsFunction() = default;
++
++ private:
++  ~StrataSetShortcutsFunction() override = default;
++  ResponseAction Run() override;
++};
++
+ }  // namespace extensions
+ 
+ #endif  // CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
+--- a/chrome/browser/extensions/api/strata/strata_api.cc
++++ b/chrome/browser/extensions/api/strata/strata_api.cc
+@@ -8,7 +8,11 @@
+ #include <string>
+ #include <vector>
+ 
++#include <map>
++
+ #include "base/files/file_path.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/values.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/strings/string_util.h"
+@@ -21,6 +25,8 @@
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
++#include "chrome/browser/ui/accelerator_table.h"
++#include "components/prefs/pref_service.h"
+ #include "chrome/common/extensions/api/strata.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/base/mojom/themes.mojom.h"
+@@ -149,4 +155,87 @@
+   return RespondNow(NoArguments());
+ }
+ 
++namespace {
++
++// Registered in chrome/browser/prefs/browser_prefs.cc and read by
++// BrowserView::LoadAccelerators(): {"<command id>": [[keyCode, modifiers], ...]}.
++constexpr char kStrataShortcutsPref[] = "strata.shortcuts";
++constexpr int kModifierMask = 2 | 4 | 8 | 16;  // Shift, Ctrl, Alt, Meta
++constexpr size_t kMaxCommands = 500;
++constexpr size_t kMaxKeysPerCommand = 4;
++
++}  // namespace
++
++ExtensionFunction::ResponseAction StrataGetShortcutsFunction::Run() {
++  std::map<int, std::vector<strata::ShortcutKey>> defaults;
++  for (const AcceleratorMapping& m : GetAcceleratorList()) {
++    strata::ShortcutKey key;
++    key.key_code = static_cast<int>(m.keycode);
++    key.modifiers = m.modifiers;
++    defaults[m.command_id].push_back(std::move(key));
++  }
++  strata::Shortcuts out;
++  for (auto& [command, keys] : defaults) {
++    strata::Shortcut s;
++    s.command = command;
++    s.keys = std::move(keys);
++    out.defaults.push_back(std::move(s));
++  }
++  const PrefService* prefs =
++      Profile::FromBrowserContext(browser_context())->GetOriginalProfile()->GetPrefs();
++  for (const auto [id, value] : prefs->GetDict(kStrataShortcutsPref)) {
++    int command = 0;
++    if (!base::StringToInt(id, &command) || !value.is_list()) {
++      continue;
++    }
++    strata::Shortcut s;
++    s.command = command;
++    for (const base::Value& binding : value.GetList()) {
++      const auto* pair = binding.GetIfList();
++      if (!pair || pair->size() != 2 || !(*pair)[0].is_int() ||
++          !(*pair)[1].is_int()) {
++        continue;
++      }
++      strata::ShortcutKey key;
++      key.key_code = (*pair)[0].GetInt();
++      key.modifiers = (*pair)[1].GetInt();
++      s.keys.push_back(std::move(key));
++    }
++    out.custom.push_back(std::move(s));
++  }
++  return RespondNow(ArgumentList(strata::GetShortcuts::Results::Create(out)));
++}
++
++ExtensionFunction::ResponseAction StrataSetShortcutsFunction::Run() {
++  std::optional<strata::SetShortcuts::Params> params =
++      strata::SetShortcuts::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  if (params->custom.size() > kMaxCommands) {
++    return RespondNow(Error("Too many shortcuts"));
++  }
++  base::DictValue dict;
++  for (const strata::Shortcut& s : params->custom) {
++    if (s.command <= 0 || s.keys.size() > kMaxKeysPerCommand) {
++      return RespondNow(Error("Bad shortcut"));
++    }
++    base::ListValue keys;
++    for (const strata::ShortcutKey& key : s.keys) {
++      if (key.key_code <= 0 || key.key_code > 0xFE ||
++          (key.modifiers & ~kModifierMask) != 0) {
++        return RespondNow(Error("Bad key"));
++      }
++      base::ListValue pair;
++      pair.Append(key.key_code);
++      pair.Append(key.modifiers);
++      keys.Append(std::move(pair));
++    }
++    dict.Set(base::NumberToString(s.command), std::move(keys));
++  }
++  Profile::FromBrowserContext(browser_context())
++      ->GetOriginalProfile()
++      ->GetPrefs()
++      ->SetDict(kStrataShortcutsPref, std::move(dict));
++  return RespondNow(NoArguments());
++}
++
+ }  // namespace extensions
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -2049,6 +2049,9 @@
+ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+                           const std::string& locale) {
+   TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");
++  // Strata: the user's keyboard shortcuts (chrome.strata.setShortcuts), read by
++  // BrowserView::LoadAccelerators().
++  registry->RegisterDictionaryPref("strata.shortcuts");
+   // User prefs. Please keep this list alphabetized.
+   AccessibilityLabelsService::RegisterProfilePrefs(registry);
+   registry->RegisterBooleanPref(prefs::kRendererAccessibilityEnabled, true);
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -5697,7 +5697,38 @@
+       browser_->GetProfile()->IsOffTheRecord() &&
+       browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
+ #endif
+-  const std::vector<AcceleratorMapping> accelerator_list(GetAcceleratorList());
++  std::vector<AcceleratorMapping> accelerator_list(GetAcceleratorList());
++  // Strata: the user's own shortcuts (chrome.strata.setShortcuts). A command
++  // they name gets exactly their keys; a key they give a command stops doing
++  // anything else.
++  for (const auto [id, value] :
++       GetProfile()->GetOriginalProfile()->GetPrefs()->GetDict(
++           "strata.shortcuts")) {
++    int command_id = 0;
++    if (!base::StringToInt(id, &command_id) || !value.is_list()) {
++      continue;
++    }
++    std::erase_if(accelerator_list, [&](const AcceleratorMapping& m) {
++      return m.command_id == command_id;
++    });
++    for (const base::Value& binding : value.GetList()) {
++      const auto* pair = binding.GetIfList();
++      if (!pair || pair->size() != 2 || !(*pair)[0].is_int() ||
++          !(*pair)[1].is_int()) {
++        continue;
++      }
++      const int keycode = (*pair)[0].GetInt();
++      const int modifiers = (*pair)[1].GetInt();
++      if (keycode <= 0 || keycode > 0xFE) {
++        continue;
++      }
++      std::erase_if(accelerator_list, [&](const AcceleratorMapping& m) {
++        return m.keycode == keycode && m.modifiers == modifiers;
++      });
++      accelerator_list.push_back({static_cast<ui::KeyboardCode>(keycode),
++                                  modifiers, command_id, std::nullopt});
++    }
++  }
+   for (const auto& entry : accelerator_list) {
+     // In app mode, only allow accelerators of allowlisted commands to pass
+     // through.

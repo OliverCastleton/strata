@@ -74,6 +74,12 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   extension supplies the Groups rows through `chrome.omnibox` ("omnibox.directInput", enabled by
   `extension-suggestions.patch`). Enter on a group switches to it if it's open, else opens its saved pages.
   Type `@groups` and a space to search only groups. Plain Chromium ignores all of this.
+- Keyboard shortcuts (sidebar menu, "Keyboard shortcuts…"): every Chromium command with a key, grouped
+  (Tabs, Windows, Page, Find, Tools, Strata…). Click a key and press a new one, or type it (`Ctrl+T`, Enter)
+  for keys the browser keeps to itself. A key moved from another command is taken off that command. Reset one
+  command or all. Saved in the profile pref `strata.shortcuts` through `chrome.strata.setShortcuts`, which
+  Strata applies when a window opens (`patches/strata/keys/custom-shortcuts.patch`); new keys work in new
+  windows. Plain Chromium shows the list read-only.
 
 Strata's tab bar is Chromium's own vertical tab strip (on by default in Strata, collapsed
 to icons and expanding on hover: `patches/strata/defaults/vertical-tabs.patch`). This
