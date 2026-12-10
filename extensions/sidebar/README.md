@@ -63,7 +63,7 @@ phase Strata hosts the same code as its native sidebar and hides the tab strip.
   tab search. In plain Chromium those two keep their Chromium meaning; set any key at
   chrome://extensions/shortcuts.
 - Omarchy skin (Strata's Arch package on Omarchy): a fifth skin, "Omarchy", takes its colours from the current
-  Omarchy theme and follows it when you switch themes (checked on window focus and once a minute). Strata picks
+  Omarchy theme and follows it when you switch themes (checked on window focus and every 5 minutes). Strata picks
   it the first time it finds Omarchy; after that the skin menu is yours. The sidebar reads the theme through
   the package's native host (`packaging/arch/strata-omarchy-host`, reads `~/.config/omarchy/current/theme`
   only) and passes the colours to Home and Soros with the shared skin. The window frame follows Omarchy's own
