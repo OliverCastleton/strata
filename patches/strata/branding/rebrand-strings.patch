@@ -1,14 +1,14 @@
 --- a/base/i18n/win/embedded_i18n/create_string_rc.py
 +++ b/base/i18n/win/embedded_i18n/create_string_rc.py
-@@ -73,6 +73,7 @@ sys.path.insert(1, os.path.join(BASEDIR, '../../../../tools/grit'))
+@@ -73,6 +73,7 @@
  sys.path.insert(2, os.path.join(BASEDIR, '../../../../tools/python'))
  
- from grit.extern import tclib
-+from grit import strata_branding
+ from grit.extern import tclib  # noqa: E402
++from grit import strata_branding  # noqa: E402
+ 
  
  class GrdHandler(sax.handler.ContentHandler):
-   """Extracts selected strings from a .grd file.
-@@ -442,6 +443,9 @@ Extra input files:
+@@ -478,6 +479,9 @@
          print(extra_error.format(grd_file, '\n'.join(extra_xtb_files)))
  
        sys.exit(1)
@@ -38,7 +38,7 @@
  //tools/grit/grit/tool/__init__.py
 --- a/tools/grit/grit/node/message.py
 +++ b/tools/grit/grit/node/message.py
-@@ -12,6 +12,7 @@ from grit import clique
+@@ -12,6 +12,7 @@
  from grit import exception
  from grit import tclib
  from grit import util
@@ -46,7 +46,7 @@
  
  
  # Matches exactly three dots ending a line or followed by whitespace.
-@@ -291,6 +292,8 @@ class MessageNode(base.ContentNode):
+@@ -291,6 +292,8 @@
        msg = _ELLIPSIS_PATTERN.sub(_ELLIPSIS_SYMBOL, msg)
      # Always remove all byte order marks (\uFEFF) https://crbug.com/1033305
      msg = msg.replace('\ufeff', '')

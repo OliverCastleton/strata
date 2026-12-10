@@ -1,6 +1,6 @@
 --- a/chrome/browser/extensions/api/BUILD.gn
 +++ b/chrome/browser/extensions/api/BUILD.gn
-@@ -53,6 +53,7 @@ group("api_implementations") {
+@@ -54,6 +54,7 @@
      "//chrome/browser/extensions/api/runtime",
      "//chrome/browser/extensions/api/search",
      "//chrome/browser/extensions/api/side_panel",
@@ -130,7 +130,7 @@
 +#endif  // CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
 --- a/chrome/common/extensions/api/_api_features.json
 +++ b/chrome/common/extensions/api/_api_features.json
-@@ -803,6 +803,16 @@
+@@ -733,6 +733,16 @@
      "dependencies": ["permission:sidePanel"],
      "contexts": ["privileged_extension"]
    },
@@ -149,7 +149,7 @@
      "contexts": ["privileged_extension"]
 --- a/chrome/common/extensions/api/api_sources.gni
 +++ b/chrome/common/extensions/api/api_sources.gni
-@@ -37,6 +37,7 @@ schema_sources_ = [
+@@ -38,6 +38,7 @@
    "search.idl",
    "sessions.json",
    "side_panel.idl",
