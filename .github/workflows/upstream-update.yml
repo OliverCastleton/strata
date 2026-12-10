@@ -49,7 +49,10 @@ jobs:
           set -euo pipefail
           git -C upstream/windows fetch --tags origin && git -C upstream/windows checkout "${{ steps.tags.outputs.windows }}"
           git -C upstream/linux fetch --tags origin && git -C upstream/linux checkout "${{ steps.tags.outputs.linux }}"
-          git submodule update --init --recursive
+          # Only the nested ungoogled-chromium submodules: a top-level 'git submodule update'
+          # would check upstream/windows and upstream/linux back out at the old pinned commits.
+          git -C upstream/windows submodule update --init --recursive
+          git -C upstream/linux submodule update --init --recursive
           bash scripts/refresh_fixtures.sh
           pip install pytest && python -m pytest -q tests || echo "PATCH_FAILURE=1" >> "$GITHUB_ENV"
       - name: Open pull request
