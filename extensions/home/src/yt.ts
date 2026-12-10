@@ -197,6 +197,8 @@ export interface YtPrefs {
   replace: boolean;
   /** Keep YouTube playing when its tab is hidden or the window is minimised. */
   background: boolean;
+  /** Colour youtube.com with the Strata skin. */
+  skin: boolean;
   /** When the page was last opened (ms), for the "New" badge. */
   lastVisit: number;
 }
@@ -226,6 +228,7 @@ export function normalizeYt(raw: unknown): YtPrefs {
     hideShorts: r.hideShorts !== false,
     replace: r.replace !== false,
     background: r.background !== false,
+    skin: r.skin !== false,
     lastVisit: typeof r.lastVisit === "number" ? r.lastVisit : 0,
   };
 }

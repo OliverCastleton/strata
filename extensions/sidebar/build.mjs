@@ -11,7 +11,7 @@ cpSync("../../design/css", "dist/kit/css", { recursive: true });
 cpSync("../../design/fonts", "dist/kit/fonts", { recursive: true });
 
 const options = {
-  entryPoints: ["src/background.ts", "src/panel.ts", "src/sync-page.ts", "src/library-page.ts", "src/card-popup.ts"],
+  entryPoints: ["src/background.ts", "src/panel.ts", "src/sync-page.ts", "src/library-page.ts", "src/card-popup.ts", "src/shortcuts-page.ts"],
   bundle: true,
   format: "esm",
   target: "chrome116",

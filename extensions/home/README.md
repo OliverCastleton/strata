@@ -33,6 +33,10 @@ Opening youtube.com shows Strata's page (`yt.html`) instead of YouTube's recomme
 - **Listen:** the Listen button on a category, playlist or any thumbnail plays a queue in a real YouTube tab (so
   plays count in your history) and shows a player bar on this page: play/pause, previous/next, seek, Show video.
   Inside a YouTube playlist (Watch later, your playlists) YouTube moves through it; elsewhere Strata does.
+- **youtube.com in your skin** (on by default, gear menu "YouTube in your skin"): YouTube's own pages use the
+  Strata skin's colours (`yt-skin.ts`, `static/yt-skin.css` map YouTube's `--yt-spec-*` colour variables to the
+  skin tokens). Light or dark still follows YouTube's own appearance setting. Checked against a stand-in page;
+  YouTube serves the cloud a robot check, so the real pages need a look.
 - **Background play** (on by default, gear menu): YouTube keeps playing when its tab is hidden or the window is
   minimised, and "Video paused. Continue watching?" is answered for you. Media keys work as usual.
 - **Distraction-free YouTube** everywhere on youtube.com, including the video pages Strata's page opens: suggested

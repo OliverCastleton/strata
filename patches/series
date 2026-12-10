@@ -14,3 +14,4 @@ strata/workspaces/workspaces-api.patch
 strata/omnibox/bookmarks-first.patch
 strata/omnibox/extension-suggestions.patch
 strata/omnibox/sectioned-dropdown.patch
+strata/keys/custom-shortcuts.patch

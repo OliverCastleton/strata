@@ -1,0 +1,9 @@
+{
+  "name": "dev.strata.omarchy",
+  "description": "Strata: current Omarchy theme colours for the Omarchy skin",
+  "path": "/opt/strata/strata-omarchy-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://dbfeglhhacjlleaobblehlgidplpjdfg/"
+  ]
+}

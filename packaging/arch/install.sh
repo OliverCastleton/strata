@@ -17,3 +17,9 @@ gh release download extensions-latest --repo "$repo" --pattern SHA256SUMS --outp
 # pkgver can't contain '-', so 158.0.8127.107-r12 becomes 158.0.8127.107_r12.
 sed -i "s/^pkgver=.*/pkgver=${version//-/_}/" PKGBUILD
 makepkg -sif --noconfirm
+
+# On Omarchy: refresh a running Strata when the theme changes (see omarchy-theme-hook).
+if [ -d "$HOME/.config/omarchy" ]; then
+  mkdir -p "$HOME/.config/omarchy/hooks/theme-set.d"
+  ln -sf /opt/strata/omarchy-theme-hook "$HOME/.config/omarchy/hooks/theme-set.d/strata"
+fi

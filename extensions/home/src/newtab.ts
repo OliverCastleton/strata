@@ -2,7 +2,7 @@
 
 import { ENGINES, clockText, destination, focusLine, greetingText, normalizeHome, tileLabel, tiles, type EngineId, type HomePrefs } from "./home";
 import { SIDEBAR_ID, SOROS_ID } from "../../shared/ids";
-import { SKINS, SKIN_LABELS, THEMES, THEME_LABELS, applyKit, h, icon, loadPrefs, savePrefs } from "../../shared/ui";
+import { skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, loadPrefs, savePrefs } from "../../shared/ui";
 
 const KEY = "strata.home";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -81,7 +81,7 @@ async function settingsMenu(): Promise<void> {
       : []),
     { sep: true },
     { head: "Skin" },
-    ...SKINS.map((s): Entry => ({ label: SKIN_LABELS[s], checked: ui.skin === s, action: () => void savePrefs({ ...ui, skin: s }) })),
+    ...skinChoices(ui).map((s): Entry => ({ label: s.label, checked: ui.skin === s.value, action: () => void savePrefs({ ...ui, skin: s.value }) })),
     { sep: true },
     { head: "Theme" },
     ...THEMES.map((t): Entry => ({ label: THEME_LABELS[t], checked: ui.theme === t, action: () => void savePrefs({ ...ui, theme: t }) })),

@@ -5,6 +5,8 @@
 
 import { SEL } from "./serp-selectors";
 import { PALETTES, type SerpPalette } from "./serp-palette";
+import { normalizePrefs } from "../../shared/ui";
+import { omarchyTokens, type OmarchyPalette } from "../../shared/omarchy";
 import {
   DEFAULT_SERP, SERP_KEY, SERP_MATCH, SERP_SWITCH, arrange, ddgParams, hostOf, normalizeSerp, ruleCounts, ruleFor, toggleRule,
   type RuleMode, type SerpPrefs,
@@ -16,6 +18,7 @@ const HOST_ATTR = "data-strata";
 let prefs: SerpPrefs = DEFAULT_SERP;
 let skin = "dune";
 let themePref = "system";
+let omarchy: OmarchyPalette | undefined;
 let found = 0;
 let showHidden = false;
 let match: MatchReply | null = null;
@@ -26,8 +29,22 @@ interface MatchReply {
   saved: Record<string, string>;
 }
 
-const dark = () => (themePref === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : themePref === "dark");
-const palette = (): SerpPalette => (PALETTES[skin] ?? PALETTES.dune)[dark() ? "dark" : "light"];
+const dark = () =>
+  skin === "omarchy" && omarchy ? !omarchy.light : themePref === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : themePref === "dark";
+const palette = (): SerpPalette => {
+  const theme = dark() ? "dark" : "light";
+  if (skin === "omarchy" && omarchy) {
+    const t = omarchyTokens(omarchy);
+    const pick = (k: string) => t[`--st-${k}`];
+    return {
+      ...PALETTES.slate[theme],
+      page: pick("page"), surface: pick("surface"), raised: pick("raised"), text: pick("text"), "text-2": pick("text-2"),
+      "text-3": pick("text-3"), accent: pick("accent"), "accent-text": pick("accent-text"), border: pick("border"),
+      "border-strong": pick("border-strong"), hover: pick("hover"), "on-accent": pick("on-accent"),
+    };
+  }
+  return (PALETTES[skin] ?? PALETTES.dune)[theme];
+};
 
 // ---------------------------------------------------------------- layer 1: DuckDuckGo's own settings
 
@@ -425,7 +442,7 @@ async function saveRules(rules: typeof prefs.rules): Promise<void> {
 let tuneOpen = false;
 function tuneButton(): void {
   let el = document.querySelector<HTMLElement>(`[${HOST_ATTR}="tune"]`);
-  const sig = JSON.stringify([prefs, tuneOpen, found, skin, dark()]);
+  const sig = JSON.stringify([prefs, tuneOpen, found, skin, dark(), omarchy?.name, omarchy?.accent, omarchy?.background]);
   if (el?.dataset.sig === sig) return;
   el?.remove();
   const h = host("tune");
@@ -497,17 +514,19 @@ function onDom(): void {
 async function start(): Promise<void> {
   const got = await chrome.storage.local.get([SERP_KEY, UI_KEY]);
   prefs = normalizeSerp(got[SERP_KEY]);
-  const ui = (got[UI_KEY] ?? {}) as { skin?: string; theme?: string };
-  skin = ui.skin ?? "dune";
-  themePref = ui.theme ?? "system";
+  const ui = normalizePrefs(got[UI_KEY]);
+  skin = ui.skin;
+  themePref = ui.theme;
+  omarchy = ui.palette;
   if (ensureParams()) return;
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
     if (c[SERP_KEY]) prefs = normalizeSerp(c[SERP_KEY].newValue);
     if (c[UI_KEY]) {
-      const u = (c[UI_KEY].newValue ?? {}) as { skin?: string; theme?: string };
-      skin = u.skin ?? "dune";
-      themePref = u.theme ?? "system";
+      const u = normalizePrefs(c[UI_KEY].newValue);
+      skin = u.skin;
+      themePref = u.theme;
+      omarchy = u.palette;
       document.getElementById("strata-serp-style")?.remove();
       document.querySelectorAll(`[${HOST_ATTR}]`).forEach((e) => e.remove());
     }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Strata Home",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Strata's new tab page and your own YouTube homepage: clock, private search, top sites, recently closed tabs, and the latest videos from channels you follow.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -43,7 +43,9 @@
       ],
       "run_at": "document_start",
       "css": [
-        "unhook.css"
+        "unhook.css",
+        "kit/css/strata-tokens.css",
+        "yt-skin.css"
       ]
     }
   ],

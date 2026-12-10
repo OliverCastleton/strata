@@ -13,10 +13,11 @@ optdepends=('pipewire: WebRTC screen sharing on Wayland'
 provides=('strata-browser')
 options=('!strip' '!debug')
 _tarball="strata-${pkgver//_/-}-x86_64-linux.tar.xz"
-source=("$_tarball" "strata-extensions.zip" "strata.sh" "strata.desktop")
+source=("$_tarball" "strata-extensions.zip" "strata.sh" "strata.desktop"
+        "strata-omarchy-host" "dev.strata.omarchy.json" "omarchy-theme-hook")
 noextract=("$_tarball" "strata-extensions.zip")
 makedepends=('unzip')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -d "$pkgdir/opt/strata"
@@ -26,6 +27,11 @@ package() {
   unzip -q "$srcdir/strata-extensions.zip" -d "$pkgdir/opt/strata/extensions"
   install -Dm755 "$srcdir/strata.sh" "$pkgdir/usr/bin/strata"
   install -Dm644 "$srcdir/strata.desktop" "$pkgdir/usr/share/applications/strata.desktop"
+  # Omarchy skin: a native messaging host that reads the current Omarchy theme (strata reads native hosts
+  # and policies from /etc/chromium, like unbranded Chromium), and the theme-set hook install.sh links.
+  install -Dm755 "$srcdir/strata-omarchy-host" "$pkgdir/opt/strata/strata-omarchy-host"
+  install -Dm644 "$srcdir/dev.strata.omarchy.json" "$pkgdir/etc/chromium/native-messaging-hosts/dev.strata.omarchy.json"
+  install -Dm755 "$srcdir/omarchy-theme-hook" "$pkgdir/opt/strata/omarchy-theme-hook"
   # Strata icons from the extensions bundle (fall back to Chromium's if missing).
   local icons="$pkgdir/opt/strata/extensions/icons"
   for size in 16 24 32 48 64 128 256 512; do

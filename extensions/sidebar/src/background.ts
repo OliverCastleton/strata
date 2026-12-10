@@ -22,6 +22,7 @@ import { SEEN_KEY, SLEEP_KEY, dueForSleep, normalizeSleep, trackSeen } from "./s
 import { startUiSync } from "../../shared/ui-sync";
 import { startBrowserTheme } from "./browser-theme";
 import { startOmnibox } from "./omnibox";
+import { startOmarchy } from "./omarchy-watch";
 
 startUiSync();
 startBrowserTheme();
@@ -491,6 +492,9 @@ chrome.runtime.onMessageExternal.addListener((msg: { type?: string; id?: string;
     return true;
   }
 });
+
+// The Omarchy skin: colours from the current Omarchy theme (Strata's Arch package on Omarchy only).
+startOmarchy();
 
 // Strata groups in the address bar's "Groups" section (needs Strata's omnibox patches; plain Chromium
 // ignores it). Enter switches to an open group or opens a saved one.

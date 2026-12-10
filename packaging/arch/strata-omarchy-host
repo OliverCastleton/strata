@@ -1,0 +1,36 @@
+#!/bin/bash
+# Native messaging host "dev.strata.omarchy": tells Strata's extensions the current Omarchy theme so the
+# "Omarchy" skin can use its colours. Reads ~/.config/omarchy/current/theme (colors.toml, light.mode,
+# chromium.theme) and answers one JSON message:
+#   {"omarchy":true,"name":"tokyo-night","light":false,"chromium":"#1a1b26","colors":{"accent":"#7aa2f7",...}}
+# or {"omarchy":false} when there's no Omarchy theme. Reads nothing else and writes nothing.
+export LC_ALL=C
+
+# Read (and ignore) the request: a 4-byte native-endian length, then that many bytes of JSON.
+len=$(head -c 4 | od -An -tu4 | tr -d ' \n')
+[ -n "$len" ] && [ "$len" -gt 0 ] && head -c "$len" >/dev/null
+
+dir="${HOME}/.config/omarchy/current/theme"
+esc() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+if [ -f "$dir/colors.toml" ]; then
+  colors=$(sed -nE 's/^[[:space:]]*([a-z0-9_]+)[[:space:]]*=[[:space:]]*"(#[0-9a-fA-F]{6})".*$/"\1":"\2"/p' "$dir/colors.toml" | paste -sd, -)
+  light=false
+  [ -f "$dir/light.mode" ] && light=true
+  name=$(head -c 200 "${HOME}/.config/omarchy/current/theme.name" 2>/dev/null)
+  chromium=""
+  if [ -f "$dir/chromium.theme" ]; then
+    IFS=', ' read -r r g b < "$dir/chromium.theme"
+    case "$r$g$b" in
+      *[!0-9]*|"") ;;
+      *) chromium=$(printf '#%02x%02x%02x' "$r" "$g" "$b") ;;
+    esac
+  fi
+  out="{\"omarchy\":true,\"name\":\"$(esc "$name")\",\"light\":$light,\"chromium\":\"$chromium\",\"colors\":{$colors}}"
+else
+  out='{"omarchy":false}'
+fi
+
+n=${#out}
+printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $((n & 255)) $(((n >> 8) & 255)) $(((n >> 16) & 255)) $(((n >> 24) & 255)))"
+printf '%s' "$out"

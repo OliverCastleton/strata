@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Strata Sidebar",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Vertical tabs with nested groups, renamed tabs and saved groups, synced through Soros.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -16,7 +16,8 @@
     "contextMenus",
     "activeTab",
     "webNavigation",
-    "omnibox.directInput"
+    "omnibox.directInput",
+    "nativeMessaging"
   ],
   "optional_host_permissions": [
     "https://*/*",

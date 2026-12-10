@@ -1,0 +1,56 @@
+/* youtube.com in the Strata skin (src/yt-skin.ts sets the attributes on <html>). YouTube's colours are
+   CSS variables; this points them at the skin's tokens (kit/css/strata-tokens.css, loaded alongside).
+   YouTube also sets some of them on inner elements (e.g. [dark] parts of the masthead and player),
+   so the same list is applied there. Light/dark stays YouTube's own setting. */
+html[data-strata-skin][data-skin],
+html[data-strata-skin][data-skin] [dark],
+html[data-strata-skin][data-skin] ytd-app,
+html[data-strata-skin][data-skin] ytd-masthead,
+html[data-strata-skin][data-skin] tp-yt-paper-dialog,
+html[data-strata-skin][data-skin] ytd-popup-container {
+  --yt-spec-base-background: var(--st-page) !important;
+  --yt-spec-raised-background: var(--st-surface) !important;
+  --yt-spec-menu-background: var(--st-raised) !important;
+  --yt-spec-general-background-a: var(--st-page) !important;
+  --yt-spec-general-background-b: var(--st-surface) !important;
+  --yt-spec-general-background-c: var(--st-raised) !important;
+  --yt-spec-brand-background-solid: var(--st-chrome) !important;
+  --yt-spec-brand-background-primary: var(--st-chrome) !important;
+  --yt-spec-brand-background-secondary: var(--st-surface) !important;
+  --yt-spec-frosted-glass-desktop: color-mix(in srgb, var(--st-chrome) 88%, transparent) !important;
+  --yt-spec-additive-background: var(--st-hover) !important;
+  --yt-spec-badge-chip-background: var(--st-hover) !important;
+  --yt-spec-button-chip-background-hover: var(--st-active-bg) !important;
+  --yt-spec-touch-response: var(--st-hover) !important;
+  --yt-spec-10-percent-layer: var(--st-border) !important;
+  --yt-spec-outline: var(--st-border) !important;
+  --yt-spec-text-primary: var(--st-text) !important;
+  --yt-spec-text-primary-inverse: var(--st-page) !important;
+  --yt-spec-text-secondary: var(--st-text-2) !important;
+  --yt-spec-text-disabled: var(--st-text-3) !important;
+  --yt-spec-icon-active-other: var(--st-text) !important;
+  --yt-spec-icon-inactive: var(--st-text-2) !important;
+  --yt-spec-icon-disabled: var(--st-text-3) !important;
+  --yt-spec-brand-icon-active: var(--st-text) !important;
+  --yt-spec-brand-icon-inactive: var(--st-text-2) !important;
+  --yt-spec-brand-link-text: var(--st-accent-text) !important;
+  --yt-spec-call-to-action: var(--st-accent-text) !important;
+  --yt-spec-call-to-action-inverse: var(--st-accent) !important;
+  --yt-spec-suggested-action: color-mix(in srgb, var(--st-accent) 18%, transparent) !important;
+  --yt-spec-themed-blue: var(--st-accent-text) !important;
+  --yt-spec-wordmark-text: var(--st-text) !important;
+  --yt-spec-inverted-background: var(--st-text) !important;
+  --yt-spec-shadow: rgb(0 0 0 / 0.25) !important;
+}
+
+/* Page background where YouTube paints it directly rather than through a variable. */
+html[data-strata-skin][data-skin],
+html[data-strata-skin][data-skin] body,
+html[data-strata-skin][data-skin] ytd-app {
+  background: var(--st-page) !important;
+}
+
+/* Text selection and focus in the skin's accent. */
+html[data-strata-skin][data-skin] ::selection {
+  background: color-mix(in srgb, var(--st-accent) 35%, transparent);
+}
