@@ -13,6 +13,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   bump:
@@ -79,3 +80,6 @@ jobs:
           **A Strata patch no longer applies.** Fix it on this branch before merging."
           fi
           gh api repos/${{ github.repository }}/pulls -f title="Update to Chromium $v" -f head="$branch" -f base=main -f body="$body"
+          # A PR opened with the built-in token starts no pull_request workflows, so start the
+          # check on the branch by hand; its result shows on the PR's head commit.
+          gh workflow run check.yml --ref "$branch"

@@ -8,6 +8,9 @@ on:
   push:
     branches-ignore: [main]
   workflow_call:
+  # upstream-update starts it on the PRs it opens: GitHub doesn't run pull_request
+  # workflows for PRs opened with the built-in token.
+  workflow_dispatch:
 
 jobs:
   check:

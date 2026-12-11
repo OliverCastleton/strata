@@ -1,6 +1,6 @@
 // Keeps the Omarchy skin's colours current (sidebar background only). Asks the native host from Strata's
 // Arch package for the current Omarchy theme when Strata starts, when a window gains focus (picking a theme
-// in Omarchy's menu and coming back is enough), and once a minute. New colours go into the shared skin
+// in Omarchy's menu and coming back is enough), and every 5 minutes. New colours go into the shared skin
 // preference, which every Strata extension already follows. The first time Omarchy is found, the skin
 // switches to Omarchy; after that the choice stays yours. Elsewhere (Windows, no host) nothing happens.
 
@@ -45,7 +45,7 @@ export function refreshOmarchy(): Promise<void> {
 export function startOmarchy(): void {
   if (/Win|Mac/i.test(navigator.userAgent)) return;
   void refreshOmarchy();
-  chrome.alarms.create(ALARM, { periodInMinutes: 1 });
+  chrome.alarms.create(ALARM, { periodInMinutes: 5 });
   chrome.alarms.onAlarm.addListener((a) => {
     if (a.name === ALARM) void refreshOmarchy();
   });
