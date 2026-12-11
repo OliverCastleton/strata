@@ -18,9 +18,12 @@ permissions:
   contents: write
   actions: read
 
+# A full build takes a day or more, so a new push waits for the running build
+# instead of cancelling it (GitHub keeps only the newest waiting run). To stop a
+# broken build early, cancel it from the Actions tab.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
