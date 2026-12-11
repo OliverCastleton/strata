@@ -12,7 +12,7 @@
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_set.h"
  #endif
-@@ -2064,7 +2067,59 @@
+@@ -2064,7 +2067,76 @@
    chrome::AttemptUserExit();
  }
  
@@ -45,18 +45,35 @@
 +    return false;
 +  }
 +  // Like an extension shortcut: grant activeTab so the card can keep a
-+  // preview of the page.
++  // preview of the page, and send the command once the grant has taken
++  // effect (the callback also runs when there is nothing to grant).
++  base::OnceClosure dispatch = base::BindOnce(
++      [](base::WeakPtr<content::WebContents> contents) {
++        if (!contents) {
++          return;
++        }
++        extensions::EventRouter* event_router =
++            extensions::EventRouter::Get(contents->GetBrowserContext());
++        if (!event_router) {
++          return;
++        }
++        auto args = base::MakeRefCounted<extensions::EventArgs>();
++        args->data.Append("save-page");
++        auto event = std::make_unique<extensions::Event>(
++            extensions::events::COMMANDS_ON_COMMAND, kStrataOnCommand,
++            std::move(args), contents->GetBrowserContext());
++        event->user_gesture =
++            extensions::EventRouter::UserGestureState::kEnabled;
++        event_router->DispatchEventToExtension(kStrataSidebarId,
++                                               std::move(event));
++      },
++      web_contents->GetWeakPtr());
 +  if (auto* granter = extensions::ActiveTabPermissionGranter::FromWebContents(
 +          web_contents)) {
-+    granter->GrantIfRequested(extension);
++    granter->GrantIfRequested(extension, std::move(dispatch));
++  } else {
++    std::move(dispatch).Run();
 +  }
-+  auto args = base::MakeRefCounted<extensions::EventArgs>();
-+  args->data.Append("save-page");
-+  auto event = std::make_unique<extensions::Event>(
-+      extensions::events::COMMANDS_ON_COMMAND, kStrataOnCommand,
-+      std::move(args), profile);
-+  event->user_gesture = extensions::EventRouter::UserGestureState::kEnabled;
-+  router->DispatchEventToExtension(kStrataSidebarId, std::move(event));
 +  return true;
 +}
 +
