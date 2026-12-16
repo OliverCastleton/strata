@@ -81,15 +81,48 @@ let lastSig = "";
 
 // ---------------------------------------------------------------- helpers
 
-function favicon(url: string): string {
+function favicon(url: string, version?: string): string {
   const u = new URL(chrome.runtime.getURL("/_favicon/"));
   u.searchParams.set("pageUrl", url);
   u.searchParams.set("size", "32");
+  if (version) u.searchParams.set("v", shortHash(version));
   return u.toString();
 }
 
-function fav(url: string): HTMLImageElement {
-  return h("img", { className: "st-fav", src: favicon(url), alt: "", attrs: { "aria-hidden": "true" } });
+/**
+ * Chromium's favicon service answers with a globe until it has stored the page's icon, and the image
+ * cache keeps that answer. The tab reports its icon a moment before the service has it, so a tab's icon is
+ * asked for again when its address changes and once more when it has settled.
+ */
+const FAV_SETTLE_MS = 1500;
+const favSeen = new Map<string, number>();
+let favTimer: ReturnType<typeof setTimeout> | undefined;
+
+function tabIconVersion(t: TabInfo): string | undefined {
+  if (!t.favIconUrl) return undefined;
+  const key = `${t.id} ${t.favIconUrl}`;
+  const now = Date.now();
+  let at = favSeen.get(key);
+  if (at === undefined) {
+    if (favSeen.size > 500) for (const [k, v] of favSeen) if (now - v > 60_000) favSeen.delete(k);
+    favSeen.set(key, (at = now));
+  }
+  if (now - at >= FAV_SETTLE_MS) return `${t.favIconUrl} settled`;
+  favTimer ??= setTimeout(() => {
+    favTimer = undefined;
+    void render();
+  }, FAV_SETTLE_MS - (now - at) + 50);
+  return t.favIconUrl;
+}
+
+function shortHash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+function fav(url: string, version?: string): HTMLImageElement {
+  return h("img", { className: "st-fav", src: favicon(url, version), alt: "", attrs: { "aria-hidden": "true" } });
 }
 
 function iconBtn(name: IconName, label: string, className = "st-iconbtn", size = 15): HTMLButtonElement {
@@ -868,7 +901,7 @@ function renderTab(n: Extract<Node, { kind: "tab" }>, peek = false): HTMLElement
       attrs: { tabindex: "-1" },
       dataset: { key },
     },
-    fav(t.url),
+    fav(t.url, tabIconVersion(t)),
     h("span", { className: "st-tab-title", textContent: n.title }),
     custom ? h("span", { className: "st-renamed-mark" }) : null,
   );
@@ -971,7 +1004,7 @@ function renderPins(): void {
   const box = $("#pins");
   box.replaceChildren();
   for (const t of pinnedTabs()) {
-    const b = h("button", { type: "button", className: "st-pin" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: t.title, attrs: { "aria-label": t.title } }, fav(t.url));
+    const b = h("button", { type: "button", className: "st-pin" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: t.title, attrs: { "aria-label": t.title } }, fav(t.url, tabIconVersion(t)));
     b.addEventListener("click", () => activate(t));
     b.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -990,7 +1023,7 @@ function renderPins(): void {
 /** Without collapse state: if this is unchanged, only open/closed classes need updating. */
 function signature(): string {
   const strip = (list: Node[]): unknown =>
-    list.map((n) => (n.kind === "tab" ? [n.tab.id, n.title, n.tab.url, n.tab.active, n.tab.audible, n.tab.muted, n.tab.discarded, state.tabs[String(n.tab.id)]?.customTitle] : [n.group.id, n.group.name, n.group.color, n.tabCount, strip(n.children)]));
+    list.map((n) => (n.kind === "tab" ? [n.tab.id, n.title, n.tab.url, tabIconVersion(n.tab), n.tab.active, n.tab.audible, n.tab.muted, n.tab.discarded, state.tabs[String(n.tab.id)]?.customTitle] : [n.group.id, n.group.name, n.group.color, n.tabCount, strip(n.children)]));
   return JSON.stringify(strip(tree));
 }
 
@@ -1559,7 +1592,7 @@ function displayName(t: TabInfo): string {
 
 function railTab(t: TabInfo): HTMLElement {
   const name = displayName(t);
-  const b = h("button", { type: "button", className: "st-rail-item" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: name, attrs: { "aria-label": name } }, fav(t.url));
+  const b = h("button", { type: "button", className: "st-rail-item" + (t.active ? " is-active" : "") + (t.discarded ? " is-asleep" : ""), title: name, attrs: { "aria-label": name } }, fav(t.url, tabIconVersion(t)));
   b.addEventListener("click", () => activate(t));
   b.addEventListener("contextmenu", (e) => {
     e.preventDefault();

@@ -159,3 +159,39 @@ test("Soros for Strata shows its options page on the first start only", async ()
   expect(await start()).toBe(true);
   expect(await start()).toBe(false);
 });
+
+test("a tab's icon replaces the globe once the page has one", async ({ ctx }) => {
+  // The sidebar is open before the page loads, so the browser's favicon service first answers with its
+  // globe; the row must not keep showing that cached answer. The page's icon is solid red.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGO4KyhIEmIY1TCqYfhqAABd+f8BJ3/PcwAAAABJRU5ErkJggg==", "base64");
+  await ctx.route("https://icon.test/**", (r) =>
+    r.request().url().endsWith("/icon.png")
+      ? r.fulfill({ contentType: "image/png", body: png })
+      : r.fulfill({ contentType: "text/html", body: '<!doctype html><title>Icon test</title><link rel="icon" href="/icon.png"><p>hi' }),
+  );
+  try {
+    const panel = await ctx.newPage();
+    await panel.goto(url("sidebar", "panel.html"));
+    const site = await ctx.newPage();
+    await site.goto("https://icon.test/");
+    await panel.bringToFront();
+    // The centre pixel of the icon the row shows, as drawn.
+    const shown = () =>
+      panel.evaluate(() => {
+        const row = [...document.querySelectorAll<HTMLElement>("#tabs [data-key]")].find((r) => r.textContent?.includes("Icon test"));
+        const img = row?.querySelector<HTMLImageElement>("img.st-fav");
+        if (!img?.complete || !img.naturalWidth) return "none";
+        const c = document.createElement("canvas");
+        c.width = c.height = 32;
+        const g = c.getContext("2d")!;
+        g.drawImage(img, 0, 0, 32, 32);
+        const [r, gr, b] = g.getImageData(16, 16, 1, 1).data;
+        return r > 180 && gr < 80 && b < 80 ? "red" : `rgb(${r},${gr},${b})`;
+      });
+    await expect.poll(shown, { timeout: 15_000 }).toBe("red");
+    await site.close();
+    await panel.close();
+  } finally {
+    await ctx.unroute("https://icon.test/**");
+  }
+});
