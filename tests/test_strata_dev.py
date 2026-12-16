@@ -146,7 +146,8 @@ def test_real_series_round_trips_on_fixtures(tmp_path):
     q.init(applied=False)
     series = sd.read_series(strata)
     assert [e for _, e in q.commits()] == series
-    q.export()
+    # Nothing was edited, so nothing may be rewritten (git lays some hunks out differently).
+    assert q.export() == ["patches/ already matches the queue"]
     for entry in series:
         # Re-exported patches may differ in hunk layout, but must still apply to base the same way.
         exported = (strata / "patches" / entry).read_text()

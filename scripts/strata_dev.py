@@ -47,7 +47,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SUBSTITUTED = re.compile(r"9oo91e|qjz9zk|9oo91eapis|chromium\.qjz9zk")
+HUNK_CONTEXT = re.compile(r"^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@).*$")
 DROP_HEADER = re.compile(r"^(diff --git |index |new file mode |deleted file mode |old mode |new mode |similarity index )")
+
+
+def normalize_patch(text: str) -> list[str]:
+    """A patch as comparable data: one block per file, sorted by path, hunk headers without context."""
+    blocks: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
+            current = blocks.setdefault(line + "\n" + lines[i + 1], [])
+            continue
+        if current is None or line.startswith("+++ ") and current == []:
+            continue
+        m = HUNK_CONTEXT.match(line)
+        current.append(m.group(1) if m else line)
+    return [k + "\n" + "\n".join(v) for k, v in sorted(blocks.items())]
 
 
 class DevError(Exception):
@@ -291,7 +308,30 @@ class Queue:
     def diff_of(self, sha: str) -> str:
         raw = self.git("diff", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/",
                        "--dst-prefix=b/", f"{sha}^", sha)
-        return "".join(l + "\n" for l in raw.splitlines() if not DROP_HEADER.match(l))
+        out = []
+        for l in raw.splitlines():
+            if DROP_HEADER.match(l):
+                continue
+            m = HUNK_CONTEXT.match(l)
+            out.append((m.group(1) if m else l) + "\n")
+        return "".join(out)
+
+    def makes(self, sha: str, patch: str) -> bool:
+        """Whether applying `patch` to the parent of commit `sha` gives exactly that commit's files."""
+        index = str(self.git_dir / "export-index")
+        env = {"GIT_INDEX_FILE": index}
+        try:
+            self.git("read-tree", f"{sha}^", env=env)
+            r = subprocess.run(
+                ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.src}", "-c", "core.autocrlf=false",
+                 "apply", "--cached", "--whitespace=nowarn", "-"],
+                cwd=self.src, input=patch, capture_output=True, text=True, encoding="utf-8",
+                env=dict(os.environ, GIT_INDEX_FILE=index))
+            if r.returncode != 0:
+                return False
+            return self.git("write-tree", env=env).strip() == self.git("rev-parse", f"{sha}^{{tree}}").strip()
+        finally:
+            Path(index).unlink(missing_ok=True)
 
     def export(self) -> list[str]:
         self.require_init()
@@ -309,6 +349,11 @@ class Queue:
             dest = self.strata / "patches" / entry
             dest.parent.mkdir(parents=True, exist_ok=True)
             old = dest.read_text(encoding="utf-8") if dest.exists() else None
+            # The patch file on disk still makes exactly this commit: keep it as it is (git may
+            # lay the hunks out differently, which would only add noise to the diff).
+            if old is not None and (normalize_patch(old) == normalize_patch(text) or self.makes(sha, old)):
+                exported.append(entry)
+                continue
             if old != text:
                 dest.write_text(text, encoding="utf-8", newline="\n")
                 notes.append(f"wrote patches/{entry}")
