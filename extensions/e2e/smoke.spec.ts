@@ -93,3 +93,23 @@ test("hosted in the tab strip column, the sidebar follows its width (spec 11)", 
   await panel.close();
   await other.close();
 });
+
+test("the save card popup grows with its card (it was cut to 120 px in r9)", async ({ ctx }) => {
+  // Chromium sizes an action popup from its page's content. The card page shares panel.css, which pins the
+  // side panel to the window's height: in the popup that kept the page at its first, smallest size.
+  const p = await ctx.newPage();
+  await p.setViewportSize({ width: 360, height: 120 });
+  await p.goto(url("sidebar", "card.html"));
+  const got = await p.evaluate(() => {
+    const card = document.getElementById("card")!;
+    card.hidden = false;
+    card.style.height = "400px"; // as tall as a full card
+    return {
+      overflow: getComputedStyle(document.body).overflow,
+      page: document.documentElement.getBoundingClientRect().height,
+    };
+  });
+  expect(got.overflow).toBe("visible");
+  expect(got.page).toBeGreaterThanOrEqual(400);
+  await p.close();
+});

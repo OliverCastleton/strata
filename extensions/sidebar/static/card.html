@@ -10,7 +10,9 @@
   <link rel="stylesheet" href="panel.css">
   <style>
     /* The popup is sized by its content: the card at the spec's 360 px width. */
-    html, body { margin: 0; background: var(--st-raised); }
+    /* panel.css pins the side panel to the window's height; a popup must grow with its card instead, or
+       Chromium keeps it at its first, smallest size and the card is cut off. */
+    html, body { margin: 0; height: auto; overflow: visible; background: var(--st-raised); }
     body { width: 360px; min-height: 120px; }
     .st-save-slot { padding: 0; }
     .st-save.st-save-side { border: 0; border-radius: 0; box-shadow: none; animation: none; }
