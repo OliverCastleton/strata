@@ -1624,7 +1624,7 @@ function setPeek(on: boolean, delay: number): void {
 // its panel.html (web_accessible_resources), and the frame keeps Soros's own
 // permissions and storage.
 const SOROS_PANEL = `chrome-extension://${SOROS_ID}/panel.html`;
-const sorosViewKey = () => `sidebar.view.${windowId}`;
+const sorosViewKey = (id = windowId) => `sidebar.view.${id}`;
 
 async function sorosInstalled(): Promise<boolean> {
   try {
@@ -1750,15 +1750,22 @@ function fillIcons(): void {
 }
 
 async function main(): Promise<void> {
-  await applyKit();
-  fillIcons();
+  // Ask for everything the first render needs at once rather than one answer after another: hosted in
+  // the tab strip, this page is the first thing drawn in every new window.
   const host = hostParams(location.search);
-  $("#app").classList.toggle("is-hosted", host.hosted);
   // In the tab strip the browser names the window; getCurrent() would be the focused one.
-  windowId = host.windowId ?? (await chrome.windows.getCurrent()).id ?? -1;
+  const windowP = host.windowId !== undefined ? Promise.resolve(host.windowId) : chrome.windows.getCurrent().then((w) => w.id ?? -1);
+  const kitP = applyKit();
+  const dataP = Promise.all([load(), allTabs(), loadLibrary()]);
+  const prefsP = chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
+  const sorosP = windowP.then((id) => chrome.storage.session.get(sorosViewKey(id)).then((g) => g[sorosViewKey(id)] === "soros"));
+  await kitP;
+  fillIcons();
+  $("#app").classList.toggle("is-hosted", host.hosted);
+  windowId = await windowP;
   hosted = host.hosted;
-  [state, tabs] = await Promise.all([load(), allTabs(), loadLibrary()]);
-  const got = await chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
+  [state, tabs] = await dataP;
+  const got = await prefsP;
   sleepPrefs = normalizeSleep(got[SLEEP_KEY]);
   mirrorOn = normalizeMirror(got[MIRROR_KEY]).on;
   chrome.storage.onChanged.addListener((c, area) => {
@@ -1800,7 +1807,7 @@ async function main(): Promise<void> {
   $("#compact").addEventListener("click", () => void setCollapsed(hosted ? !hostCollapsed : !state.compact));
   $("#soros").addEventListener("click", () => void showSoros(true));
   $("#soros-back").addEventListener("click", () => void showSoros(false));
-  if ((await chrome.storage.session.get(sorosViewKey()))[sorosViewKey()] === "soros") void showSoros(true);
+  if (await sorosP) void showSoros(true);
   $("#rail").addEventListener("mouseenter", () => setPeek(true, 140));
   $("#rail").addEventListener("mouseleave", () => setPeek(false, 320));
   $("#side").addEventListener("mouseenter", () => {
