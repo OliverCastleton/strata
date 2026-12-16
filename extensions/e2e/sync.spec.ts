@@ -7,7 +7,7 @@ import { test as base, chromium, expect, type BrowserContext, type Page } from "
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extensionFolders, url } from "./fixtures";
+import { extensionFolders, firstRunSettled, url } from "./fixtures";
 
 const SERVER = process.env.SOROS_TEST_URL ?? "";
 const TOKEN = process.env.SOROS_TEST_TOKEN ?? "";
@@ -20,10 +20,9 @@ async function browser(device: string): Promise<{ ctx: BrowserContext; page: Pag
     executablePath: process.env.CHROMIUM_PATH || undefined,
     args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`],
   });
-  // Let every extension start (Soros for Strata opens its options page on first run), then open ours.
   const want = extensionFolders().length;
   for (let i = 0; i < 50 && ctx.serviceWorkers().length < want; i++) await new Promise((r) => setTimeout(r, 200));
-  await new Promise((r) => setTimeout(r, 500));
+  await firstRunSettled(ctx);
   const page = await ctx.newPage();
   await page.goto(url("sidebar", "panel.html"));
   await page.evaluate(async ([server, token, device]) => {

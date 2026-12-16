@@ -1,7 +1,7 @@
 import { test as base, chromium, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 export const IDS = {
   sidebar: "dbfeglhhacjlleaobblehlgidplpjdfg",
@@ -29,6 +29,16 @@ export function collectErrors(page: Page): string[] {
   return out;
 }
 
+/**
+ * Soros for Strata opens its options page once, on install. Chromium may load it into the blank tab a test
+ * is about to use, interrupting that test's navigation: wait for it before any test runs.
+ */
+export async function firstRunSettled(ctx: BrowserContext): Promise<void> {
+  if (!extensionFolders().some((d) => basename(d) === "soros")) return;
+  const options = `chrome-extension://${IDS.soros}/options.html`;
+  for (let i = 0; i < 25 && !ctx.pages().some((p) => p.url().startsWith(options)); i++) await new Promise((r) => setTimeout(r, 200));
+}
+
 export const test = base.extend<{}, { ctx: BrowserContext }>({
   ctx: [
     async ({}, use) => {
@@ -42,6 +52,7 @@ export const test = base.extend<{}, { ctx: BrowserContext }>({
       // Wait for every extension's service worker to start.
       const want = extensionFolders().length;
       for (let i = 0; i < 50 && ctx.serviceWorkers().length < want; i++) await new Promise((r) => setTimeout(r, 200));
+      await firstRunSettled(ctx);
       await use(ctx);
       await ctx.close();
     },

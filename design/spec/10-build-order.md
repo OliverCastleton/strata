@@ -46,6 +46,16 @@ card under the address bar, the hover rail and auto-collapse, horizontal tabs.
 The shortcuts are done. Hosting, the rail and auto-collapse: `11-hosted-sidebar.md`. C++ work is built and
 tried on a local Windows machine (`scripts/laptop/README.md`) before it lands, because a CI build takes over a day.
 
+## Seen in the real build (r9, 16 Dec 2026)
+`scripts/test_release.sh` runs the e2e tests in a release, headless. In r9 the name, DuckDuckGo, vertical
+tabs, the profile folder, workspaces, shortcuts and the theme API work. Still Chromium's or Google's:
+- the app logo (window, Settings, About, Windows executable): the Strata icons in `design/icons` are used
+  only by the shortcuts and the desktop entry. Patches cannot carry images, so this needs a build step that
+  copies them into the source tree (`chrome/app/theme/chromium/`), in `scripts/laptop/build.ps1` and in
+  both CI builds;
+- in Settings: "You and Google" with "Google services", "Chrome Colors", and the side panel rows
+  "Google Search" and "Chrome Panels".
+
 ## Later
 Sectioned address-bar dropdown (costly patch), workspaces.
 
