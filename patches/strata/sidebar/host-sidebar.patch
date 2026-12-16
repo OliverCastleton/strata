@@ -1,0 +1,614 @@
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -750,7 +750,13 @@
+ }
+ 
+ source_set("browser_view") {
+-  sources = [ "browser_view.cc" ]
++  sources = [
++    "browser_view.cc",
++
++    # Strata: the Strata Sidebar hosted in the vertical tab strip column.
++    "strata_sidebar_view.cc",
++    "strata_sidebar_view.h",
++  ]
+   public_deps = [ ":browser_view_header" ]
+   deps = [
+     ":app_menu_button",
+@@ -882,6 +888,7 @@
+     "//chrome/browser/ui/views/exclusive_access",
+     "//chrome/browser/ui/views/extensions:extensions_toolbar_desktop",
+     "//chrome/browser/ui/views/extensions:extensions_views_utils",
++    "//chrome/browser/ui/views/extensions:extension_view_views",
+     "//chrome/browser/ui/views/eye_dropper",
+     "//chrome/browser/ui/views/frame",
+     "//chrome/browser/ui/views/fullscreen_control",
+@@ -956,6 +963,7 @@
+     "//components/version_info:channel",
+     "//components/web_modal",
+     "//content/public/browser",
++    "//extensions/browser",
+     "//content/public/common",
+     "//extensions/common",
+     "//media/capture:capture_switches",
+@@ -980,6 +988,7 @@
+     "//ui/gfx/animation",
+     "//ui/gfx/geometry",
+     "//ui/views",
++    "//url",
+     "//ui/views/controls/webview",
+   ]
+   if (use_aura) {
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -186,6 +186,7 @@
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+ #include "chrome/browser/ui/views/frame/top_controls_slide_controller.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_background_blur_backdrop.h"
++#include "chrome/browser/ui/views/frame/strata_sidebar_view.h"
+ #include "chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/frame/web_contents_close_handler.h"
+ #include "chrome/browser/ui/views/fullscreen_control/fullscreen_control_host.h"
+@@ -1005,6 +1006,11 @@
+     }
+     vertical_tab_strip_region_view_ =
+         AddChildView(std::move(vertical_tab_strip_container));
++    // Strata: the Strata Sidebar replaces the native vertical tab list
++    // (design/spec/11-hosted-sidebar.md). `browser_` outlives this view.
++    vertical_tab_strip_region_view_->SetStrataSidebarFactory(
++        base::BindRepeating(&StrataSidebarView::MaybeCreate,
++                            base::Unretained(browser_.get())));
+ 
+     vertical_tab_strip_top_corner_ =
+         AddChildView(std::make_unique<CustomFloatingCorner>(
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/strata_sidebar_view.cc
+@@ -0,0 +1,226 @@
++// Copyright 2026 Strata
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/frame/strata_sidebar_view.h"
++
++#include <string>
++#include <utility>
++
++#include "base/command_line.h"
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/process/kill.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/extensions/extension_view_host.h"
++#include "chrome/browser/extensions/extension_view_host_factory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/views/extensions/extension_view_views.h"
++#include "components/sessions/core/session_id.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/web_contents.h"
++#include "extensions/browser/extension_host.h"
++#include "extensions/common/extension.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/events/event.h"
++#include "ui/events/event_handler.h"
++#include "ui/gfx/native_ui_types.h"
++#include "url/gurl.h"
++
++#if defined(USE_AURA)
++#include "ui/aura/window.h"
++#endif
++
++// Watches mouse events on the page's native window (and the windows inside
++// it, such as the renderer's) and reports hover to the owner. Strata builds
++// for Windows and Linux, which both use Aura; elsewhere it does nothing.
++class StrataSidebarView::HoverForwarder : public ui::EventHandler {
++ public:
++  HoverForwarder(gfx::NativeView window, HoverCallback on_hover)
++      : on_hover_(std::move(on_hover)) {
++#if defined(USE_AURA)
++    window_ = window;
++    window_->AddPreTargetHandler(this);
++#endif
++  }
++  HoverForwarder(const HoverForwarder&) = delete;
++  HoverForwarder& operator=(const HoverForwarder&) = delete;
++  ~HoverForwarder() override {
++#if defined(USE_AURA)
++    window_->RemovePreTargetHandler(this);
++#endif
++  }
++
++  // ui::EventHandler:
++  void OnMouseEvent(ui::MouseEvent* event) override {
++    switch (event->type()) {
++      case ui::EventType::kMouseEntered:
++      case ui::EventType::kMouseMoved:
++        on_hover_.Run(true);
++        break;
++      case ui::EventType::kMouseExited:
++        on_hover_.Run(false);
++        break;
++      default:
++        break;
++    }
++  }
++
++ private:
++#if defined(USE_AURA)
++  raw_ptr<aura::Window> window_ = nullptr;
++#endif
++  HoverCallback on_hover_;
++};
++
++// static
++std::unique_ptr<views::View> StrataSidebarView::MaybeCreate(
++    BrowserWindowInterface* browser,
++    HoverCallback on_hover) {
++  if (!browser || browser->GetProfile()->IsOffTheRecord() ||
++      base::CommandLine::ForCurrentProcess()->HasSwitch(kNativeTabsSwitch)) {
++    return nullptr;
++  }
++  return std::make_unique<StrataSidebarView>(browser, std::move(on_hover));
++}
++
++StrataSidebarView::StrataSidebarView(BrowserWindowInterface* browser,
++                                     HoverCallback on_hover)
++    : browser_(browser), on_hover_(std::move(on_hover)) {
++  SetUseDefaultFillLayout(true);
++  extensions::ExtensionRegistry* registry =
++      extensions::ExtensionRegistry::Get(browser_->GetProfile());
++  registry_observation_.Observe(registry);
++  // Bundled extensions are loaded from the command line, which may happen
++  // after the first window is created: until then the view stays hidden.
++  const extensions::Extension* extension =
++      registry->enabled_extensions().GetByID(kExtensionId);
++  if (extension) {
++    CreateHost(*extension);
++  } else {
++    SetVisible(false);
++  }
++}
++
++StrataSidebarView::~StrataSidebarView() {
++  weak_factory_.InvalidateWeakPtrs();
++  DestroyHost();
++}
++
++gfx::Size StrataSidebarView::CalculatePreferredSize(
++    const views::SizeBounds& available_size) const {
++  // The region's flex layout gives this view whatever its column has left;
++  // the page's own preferred size must not push the column wider or taller.
++  return gfx::Size();
++}
++
++void StrataSidebarView::OnExtensionLoaded(
++    content::BrowserContext* browser_context,
++    const extensions::Extension* extension) {
++  if (extension->id() != kExtensionId || host_) {
++    return;
++  }
++  // A reload or an update of the extension: start counting restarts again.
++  restarts_ = 0;
++  CreateHost(*extension);
++}
++
++void StrataSidebarView::OnExtensionUnloaded(
++    content::BrowserContext* browser_context,
++    const extensions::Extension* extension,
++    extensions::UnloadedExtensionReason reason) {
++  if (extension->id() != kExtensionId) {
++    return;
++  }
++  DestroyHost();
++  SetVisible(false);
++}
++
++void StrataSidebarView::OnShutdown(extensions::ExtensionRegistry* registry) {
++  registry_observation_.Reset();
++  DestroyHost();
++  SetVisible(false);
++}
++
++void StrataSidebarView::PrimaryMainFrameRenderProcessGone(
++    base::TerminationStatus status) {
++  // Browser shutdown ends extension processes quickly; that is not a crash.
++  content::RenderProcessHost* process =
++      web_contents() ? web_contents()->GetPrimaryMainFrame()->GetProcess()
++                     : nullptr;
++  if (process && process->FastShutdownStarted()) {
++    return;
++  }
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&StrataSidebarView::Restart,
++                                weak_factory_.GetWeakPtr()));
++}
++
++void StrataSidebarView::CreateHost(const extensions::Extension& extension) {
++  // The window ID is the one the extension APIs use (windows.Window.id), so
++  // the page shows this window's tabs, not the focused window's.
++  const GURL url = extension.url().Resolve(
++      "panel.html?host=strip&window=" +
++      base::NumberToString(browser_->GetSessionID().id()));
++  host_ = extensions::ExtensionViewHostFactory::CreateSidePanelHost(
++      extension, url, browser_, /*tab_interface=*/nullptr);
++  if (!host_) {
++    SetVisible(false);
++    return;
++  }
++  // The page closing itself (window.close()) reloads it.
++  host_->SetCloseHandler(base::BindOnce(&StrataSidebarView::OnHostClosed,
++                                        weak_factory_.GetWeakPtr()));
++  Observe(host_->host_contents());
++  if (on_hover_) {
++    hover_forwarder_ = std::make_unique<HoverForwarder>(
++        host_->host_contents()->GetNativeView(), on_hover_);
++  }
++
++  auto view =
++      std::make_unique<ExtensionViewViews>(browser_->GetProfile(), host_.get());
++  view->SetMinimumSize(gfx::Size());
++  view->SetVisible(true);
++  view_ = AddChildView(std::move(view));
++  SetVisible(true);
++  InvalidateLayout();
++}
++
++void StrataSidebarView::DestroyHost() {
++  hover_forwarder_.reset();
++  Observe(nullptr);
++  // The view keeps a raw pointer to the host: destroy the view first (the
++  // side panel does the same, crbug.com/40062350).
++  if (view_) {
++    ExtensionViewViews* view = view_.get();
++    view_ = nullptr;
++    RemoveChildViewT(view);
++  }
++  host_.reset();
++}
++
++void StrataSidebarView::OnHostClosed(extensions::ExtensionHost* host) {
++  // Never destroy the host from inside its own callback.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&StrataSidebarView::Restart,
++                                weak_factory_.GetWeakPtr()));
++}
++
++void StrataSidebarView::Restart() {
++  DestroyHost();
++  const extensions::Extension* extension =
++      extensions::ExtensionRegistry::Get(browser_->GetProfile())
++          ->enabled_extensions()
++          .GetByID(kExtensionId);
++  if (!extension || ++restarts_ > kMaxRestarts) {
++    SetVisible(false);
++    return;
++  }
++  CreateHost(*extension);
++}
++
++BEGIN_METADATA(StrataSidebarView)
++END_METADATA
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/strata_sidebar_view.h
+@@ -0,0 +1,107 @@
++// Copyright 2026 Strata
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_STRATA_SIDEBAR_VIEW_H_
++#define CHROME_BROWSER_UI_VIEWS_FRAME_STRATA_SIDEBAR_VIEW_H_
++
++#include <memory>
++
++#include "base/functional/callback.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_registry_observer.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/view.h"
++
++class BrowserWindowInterface;
++class ExtensionViewViews;
++
++namespace content {
++class BrowserContext;
++}  // namespace content
++
++namespace extensions {
++class Extension;
++class ExtensionHost;
++class ExtensionViewHost;
++}  // namespace extensions
++
++// Strata (design/spec/11-hosted-sidebar.md): shows the bundled Strata
++// Sidebar's panel.html in the vertical tab strip column, in place of
++// Chromium's tab list. The page is hosted like an extension side panel, so it
++// has every chrome.* API and belongs to this window. The view hides itself
++// while the extension is not loaded; VerticalTabStripRegionView then shows the
++// native tab list again.
++class StrataSidebarView : public views::View,
++                          public extensions::ExtensionRegistryObserver,
++                          public content::WebContentsObserver {
++  METADATA_HEADER(StrataSidebarView, views::View)
++
++ public:
++  static constexpr char kExtensionId[] = "dbfeglhhacjlleaobblehlgidplpjdfg";
++  // Command-line switch that keeps Chromium's own tab list (for debugging).
++  static constexpr char kNativeTabsSwitch[] = "strata-native-tabs";
++
++  // Told when the pointer moves over the page (true) or leaves it (false).
++  // The page draws in its own native window, so the views around it do not
++  // see these mouse events; the tab strip region needs them to expand on hover.
++  using HoverCallback = base::RepeatingCallback<void(bool hovered)>;
++
++  // Returns nullptr where the sidebar is never hosted: off-the-record windows
++  // (the extension is not allowed there by default) and with
++  // --strata-native-tabs.
++  static std::unique_ptr<views::View> MaybeCreate(
++      BrowserWindowInterface* browser,
++      HoverCallback on_hover);
++
++  StrataSidebarView(BrowserWindowInterface* browser, HoverCallback on_hover);
++  StrataSidebarView(const StrataSidebarView&) = delete;
++  StrataSidebarView& operator=(const StrataSidebarView&) = delete;
++  ~StrataSidebarView() override;
++
++  // views::View:
++  gfx::Size CalculatePreferredSize(
++      const views::SizeBounds& available_size) const override;
++
++  // extensions::ExtensionRegistryObserver:
++  void OnExtensionLoaded(content::BrowserContext* browser_context,
++                         const extensions::Extension* extension) override;
++  void OnExtensionUnloaded(content::BrowserContext* browser_context,
++                           const extensions::Extension* extension,
++                           extensions::UnloadedExtensionReason reason) override;
++  void OnShutdown(extensions::ExtensionRegistry* registry) override;
++
++  // content::WebContentsObserver:
++  void PrimaryMainFrameRenderProcessGone(
++      base::TerminationStatus status) override;
++
++ private:
++  // How often a closed or crashed page is reloaded before the native tab list
++  // takes over for the rest of the session.
++  static constexpr int kMaxRestarts = 3;
++
++  class HoverForwarder;
++
++  void CreateHost(const extensions::Extension& extension);
++  void DestroyHost();
++  void OnHostClosed(extensions::ExtensionHost* host);
++  void Restart();
++
++  const raw_ptr<BrowserWindowInterface> browser_;
++  std::unique_ptr<extensions::ExtensionViewHost> host_;
++  raw_ptr<ExtensionViewViews> view_ = nullptr;
++  HoverCallback on_hover_;
++  std::unique_ptr<HoverForwarder> hover_forwarder_;
++  int restarts_ = 0;
++
++  base::ScopedObservation<extensions::ExtensionRegistry,
++                          extensions::ExtensionRegistryObserver>
++      registry_observation_{this};
++  base::WeakPtrFactory<StrataSidebarView> weak_factory_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_STRATA_SIDEBAR_VIEW_H_
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -322,6 +322,7 @@
+   }
+ 
+   if (content_area_view_->GetVisible() &&
++      bottom_button_container_->GetVisible() &&
+       IsHitInView(bottom_button_container_, point)) {
+     gfx::Point point_in_child = point;
+     views::View::ConvertPointToTarget(this, bottom_button_container_,
+@@ -625,6 +626,16 @@
+ }
+ 
+ void VerticalTabStripRegionView::HandleMouseExited() {
++  // Strata: the hosted sidebar's page has its own native window, so moving
++  // between it and the views around it reports an exit while the pointer is
++  // still over this region. Wait until it really leaves, as on Windows below.
++  if (IsStrataSidebarShowing() && IsMouseHovered()) {
++    mouse_exit_timer_.Start(
++        FROM_HERE, base::Milliseconds(100),
++        base::BindOnce(&VerticalTabStripRegionView::HandleMouseExited,
++                       base::Unretained(this)));
++    return;
++  }
+   // On Windows, we get mouse exit events when moving between the caption area
+   // and client as well as when we transition between web contents area
+   // underneath the expanded on hover overlay to outside it.
+@@ -649,7 +660,9 @@
+ 
+ void VerticalTabStripRegionView::HandleDragUpdate(
+     const std::optional<BrowserRootView::DropIndex>& index) {
+-  SetLinkDropArrow(index);
++  // Strata: the hosted sidebar handles its own drops; the native drop arrow
++  // would point into the hidden tab list.
++  SetLinkDropArrow(IsStrataSidebarShowing() ? std::nullopt : index);
+   UpdateExpandOnHoverState(true);
+   if (is_expanded_on_hover_ && !link_drag_lock_) {
+     link_drag_lock_ =
+@@ -877,7 +890,27 @@
+   std::optional<size_t> separator_index =
+       content_parent->GetIndexOf(top_button_separator_);
+   CHECK(separator_index.has_value());
+-  content_parent->AddChildViewAt(std::move(view), separator_index.value() + 1);
++  views::View* const native_tab_list =
++      content_parent->AddChildViewAt(std::move(view), separator_index.value() + 1);
++
++  // Strata: the Strata Sidebar goes right after the native list and fills the
++  // rest of the column while it is shown.
++  strata_native_tab_list_ = native_tab_list;
++  if (strata_sidebar_factory_ && !strata_sidebar_) {
++    if (std::unique_ptr<views::View> sidebar = strata_sidebar_factory_.Run(
++            base::BindRepeating(
++                &VerticalTabStripRegionView::OnStrataSidebarHover,
++                base::Unretained(this)))) {
++      sidebar->SetProperty(
++          views::kFlexBehaviorKey,
++          views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
++                                   views::MaximumFlexSizeRule::kUnbounded));
++      strata_sidebar_ = content_parent->AddChildViewAt(
++          std::move(sidebar), separator_index.value() + 2);
++      strata_sidebar_observation_.Observe(strata_sidebar_.get());
++    }
++  }
++  UpdateStrataSidebarVisibility();
+ 
+   // Pre-set the animation values to the appropriate state.
+   auto* const animation_controller =
+@@ -903,6 +936,17 @@
+ 
+ std::unique_ptr<views::View> VerticalTabStripRegionView::RemoveTabStripView(
+     views::View* view) {
++  // Strata: the sidebar belongs to this tab list; the list itself may be shown
++  // elsewhere next (horizontal tabs), so it must leave visible.
++  if (strata_sidebar_) {
++    strata_sidebar_observation_.Reset();
++    views::View* const sidebar = strata_sidebar_.get();
++    strata_sidebar_ = nullptr;
++    sidebar->parent()->RemoveChildViewT(sidebar);
++  }
++  strata_native_tab_list_ = nullptr;
++  view->SetVisible(true);
++  bottom_button_container_->SetVisible(true);
+   on_animation_update_subscription_.reset();
+   expand_on_hover_enabled_changed_subscription_.reset();
+   omnibox_tab_helper_observation_.Reset();
+@@ -911,6 +955,52 @@
+   return BaseTabStripRegionView::RemoveTabStripView(view);
+ }
+ 
++void VerticalTabStripRegionView::SetStrataSidebarFactory(
++    StrataSidebarFactory factory) {
++  strata_sidebar_factory_ = std::move(factory);
++}
++
++bool VerticalTabStripRegionView::IsStrataSidebarShowing() const {
++  return strata_sidebar_ && strata_sidebar_->GetVisible();
++}
++
++void VerticalTabStripRegionView::OnViewVisibilityChanged(
++    views::View* observed_view,
++    views::View* starting_view,
++    bool visible) {
++  if (observed_view == strata_sidebar_ && starting_view == observed_view) {
++    UpdateStrataSidebarVisibility();
++  }
++}
++
++void VerticalTabStripRegionView::OnViewIsDeleting(views::View* observed_view) {
++  if (observed_view == strata_sidebar_) {
++    strata_sidebar_observation_.Reset();
++    strata_sidebar_ = nullptr;
++  }
++}
++
++void VerticalTabStripRegionView::OnStrataSidebarHover(bool hovered) {
++  if (!hovered) {
++    HandleMouseExited();
++    return;
++  }
++  if (mouse_exit_timer_.IsRunning()) {
++    mouse_exit_timer_.Stop();
++  }
++  UpdateExpandOnHoverState(true);
++}
++
++void VerticalTabStripRegionView::UpdateStrataSidebarVisibility() {
++  const bool hosted = IsStrataSidebarShowing();
++  if (strata_native_tab_list_) {
++    strata_native_tab_list_->SetVisible(!hosted);
++  }
++  // The sidebar has its own New tab button.
++  bottom_button_container_->SetVisible(!hosted);
++  InvalidateLayout();
++}
++
+ void VerticalTabStripRegionView::OnCollapseStateChanged(
+     tabs::VerticalTabStripCollapseState state) {
+   // Apply padding immediately at the start of the animation by including
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -10,7 +10,9 @@
+ 
+ #include "base/callback_list.h"
+ #include "base/containers/flat_set.h"
++#include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/scoped_observation.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "chrome/browser/ui/animation/browser_animation_types.h"
+@@ -33,6 +35,7 @@
+ #include "ui/views/controls/resize_area_delegate.h"
+ #include "ui/views/focus/focus_manager.h"
+ #include "ui/views/layout/delegating_layout_manager.h"
++#include "ui/views/view_observer.h"
+ 
+ class BrowserView;
+ class VerticalTabStripTopContainer;
+@@ -58,7 +61,8 @@
+       public OmniboxTabHelper::Observer,
+       public tabs::VerticalTabStripStateController::Delegate,
+       public OrganizerPanelHost,
+-      public views::LayoutDelegate {
++      public views::LayoutDelegate,
++      public views::ViewObserver {
+   METADATA_HEADER(VerticalTabStripRegionView, BaseTabStripRegionView)
+ 
+  public:
+@@ -73,6 +77,17 @@
+       delete;
+   ~VerticalTabStripRegionView() override;
+ 
++  // Strata (design/spec/11-hosted-sidebar.md): makes the Strata Sidebar for
++  // each tab list this region shows. While the sidebar is visible it takes the
++  // native tab list's place; when it hides (extension not loaded) the native
++  // list comes back. The factory may return nullptr (no sidebar).
++  // The factory gets a callback to report when the pointer enters (true) or
++  // leaves (false) the sidebar, whose page these views cannot see.
++  using StrataSidebarFactory = base::RepeatingCallback<std::unique_ptr<
++      views::View>(base::RepeatingCallback<void(bool hovered)> on_hover)>;
++  void SetStrataSidebarFactory(StrataSidebarFactory factory);
++  bool IsStrataSidebarShowing() const;
++
+   VerticalTabStripTopContainer* GetTopContainer() {
+     return top_button_container_;
+   }
+@@ -223,6 +238,25 @@
+ 
+   void OnActiveTabChanged(const tabs::TabInterface* active_tab) override;
+ 
++  // views::ViewObserver (the Strata Sidebar):
++  void OnViewVisibilityChanged(views::View* observed_view,
++                               views::View* starting_view,
++                               bool visible) override;
++  void OnViewIsDeleting(views::View* observed_view) override;
++
++  // Like OnMouseEntered / OnMouseExited, for the hosted sidebar's page.
++  void OnStrataSidebarHover(bool hovered);
++
++  // Shows either the Strata Sidebar or the native tab list and its New tab
++  // button.
++  void UpdateStrataSidebarVisibility();
++
++  StrataSidebarFactory strata_sidebar_factory_;
++  raw_ptr<views::View> strata_sidebar_ = nullptr;
++  raw_ptr<views::View> strata_native_tab_list_ = nullptr;
++  base::ScopedObservation<views::View, views::ViewObserver>
++      strata_sidebar_observation_{this};
++
+   // Organizer panel:
+   raw_ptr<views::View> organizer_panel_view_ = nullptr;
+   double organizer_panel_show_percent_ = 0.0;
