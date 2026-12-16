@@ -1,6 +1,6 @@
 --- a/chrome/browser/extensions/api/strata/BUILD.gn
 +++ b/chrome/browser/extensions/api/strata/BUILD.gn
-@@ -22,8 +22,11 @@
+@@ -22,8 +22,12 @@
      "//chrome/browser/profiles:profile_util",
      "//chrome/browser/themes",
      "//chrome/browser/ui:accelerator_table",
@@ -9,12 +9,13 @@
      "//chrome/common/extensions/api",
      "//components/prefs",
 +    "//components/sessions:session_id",
++    "//content/public/browser",
      "//skia",
      "//ui/base/mojom",
    ]
 --- a/chrome/browser/extensions/api/strata/strata_api.cc
 +++ b/chrome/browser/extensions/api/strata/strata_api.cc
-@@ -26,6 +26,9 @@
+@@ -26,7 +26,11 @@
  #include "chrome/browser/themes/theme_service.h"
  #include "chrome/browser/themes/theme_service_factory.h"
  #include "chrome/browser/ui/accelerator_table.h"
@@ -22,9 +23,11 @@
 +#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
 +#include "components/sessions/core/session_id.h"
  #include "components/prefs/pref_service.h"
++#include "content/public/browser/web_contents.h"
  #include "chrome/common/extensions/api/strata.h"
  #include "third_party/skia/include/core/SkColor.h"
-@@ -238,4 +241,61 @@
+ #include "ui/base/mojom/themes.mojom.h"
+@@ -238,4 +242,73 @@
    return RespondNow(NoArguments());
  }
  
@@ -85,10 +88,22 @@
 +  return RespondNow(NoArguments());
 +}
 +
++ExtensionFunction::ResponseAction StrataFocusSidebarFunction::Run() {
++  // The sidebar page asks for the keyboard: focusing its WebContents moves the
++  // window's focus to the view that hosts it (side panel or tab strip column),
++  // so typed keys reach it, not only the caret.
++  content::WebContents* contents = GetSenderWebContents();
++  if (!contents) {
++    return RespondNow(Error("Only a page can take the focus"));
++  }
++  contents->Focus();
++  return RespondNow(NoArguments());
++}
++
  }  // namespace extensions
 --- a/chrome/browser/extensions/api/strata/strata_api.h
 +++ b/chrome/browser/extensions/api/strata/strata_api.h
-@@ -70,6 +70,26 @@
+@@ -70,6 +70,36 @@
    ResponseAction Run() override;
  };
  
@@ -99,6 +114,16 @@
 +
 + private:
 +  ~StrataGetSidebarStateFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class StrataFocusSidebarFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.focusSidebar", UNKNOWN)
++  StrataFocusSidebarFunction() = default;
++
++ private:
++  ~StrataFocusSidebarFunction() override = default;
 +  ResponseAction Run() override;
 +};
 +
@@ -139,7 +164,7 @@
    interface Functions {
      // Sets the browser's color theme, replacing any installed theme.
      // |callback|: Returns a Promise which resolves once the theme is applied.
-@@ -86,5 +101,18 @@
+@@ -86,5 +101,24 @@
      // open windows keep their keys until they're closed).
      // |callback|: Returns a Promise which resolves once they're saved.
      static void setShortcuts(Shortcut[] custom, optional VoidCallback callback);
@@ -156,5 +181,11 @@
 +    static void setSidebarCollapsed(long windowId,
 +                                    boolean collapsed,
 +                                    optional VoidCallback callback);
++
++    // Gives the keyboard to the calling page (the sidebar, in the side panel
++    // or the tab strip column), so keys typed next reach it. Focusing an
++    // element from script moves only the caret.
++    // |callback|: Returns a Promise which resolves once the focus moved.
++    static void focusSidebar(optional VoidCallback callback);
    };
  };
