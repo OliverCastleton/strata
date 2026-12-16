@@ -24,6 +24,18 @@ runs:
       shell: pwsh
       run: Copy-Item -Path upstream/windows -Destination 'C:\ungoogled-chromium-windows' -Recurse
 
+    # Upstream's build.py stops ninja after 4.5 hours, then the stage zips and
+    # uploads the build tree. That tree grows with each stage, and by stage 5
+    # download + unpack + ninja + zip + upload passed GitHub's 6-hour job limit
+    # (run 48852955602). Stop ninja after 3.5 hours instead.
+    - name: Shorten the ninja time per stage
+      shell: pwsh
+      run: |
+        $file = 'C:\ungoogled-chromium-windows\build.py'
+        $text = Get-Content -Raw $file
+        if ($text -notmatch 'timeout=4\.5\*60\*60') { throw 'build.py ninja timeout not found; re-check upstream/windows' }
+        Set-Content -NoNewline $file ($text -replace 'timeout=4\.5\*60\*60', 'timeout=3.5*60*60')
+
     - name: Install stage action dependencies
       shell: pwsh
       run: npm install
