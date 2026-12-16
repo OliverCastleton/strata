@@ -3,38 +3,20 @@
 // a Strata build, a display (Xvfb is enough) and xdotool:
 //   Xvfb :77 & DISPLAY=:77 scripts/test_release.sh -- windowed
 // They skip anywhere else, including CI.
-import { chromium, type BrowserContext, type Page } from "@playwright/test";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, extensionFolders, firstRunSettled, test, url } from "./fixtures";
-
-const hasXdotool = process.platform === "linux" && spawnSync("xdotool", ["version"]).status === 0;
-const key = (combo: string) => execFileSync("xdotool", ["key", "--clearmodifiers", combo]);
+import type { BrowserContext, Page } from "@playwright/test";
+import { expect, launchWindowed, pressKeys as key, test, windowedUnavailable } from "./fixtures";
 
 let ctx: BrowserContext;
 let page: Page;
-/** A tab with one of the sidebar's own pages: chrome.extension.getViews() there sees its popup and panel. */
 let probe: Page;
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
-  test.skip(!process.env.DISPLAY || !hasXdotool || !process.env.CHROMIUM_PATH, "needs DISPLAY, xdotool and a Strata build");
-  const dirs = extensionFolders().join(",");
-  ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "strata-windowed-")), {
-    headless: false,
-    executablePath: process.env.CHROMIUM_PATH,
-    viewport: null,
-    args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`, "--window-size=1300,800", "--window-position=0,0"],
-  });
-  const want = extensionFolders().length;
-  for (let i = 0; i < 50 && ctx.serviceWorkers().length < want; i++) await new Promise((r) => setTimeout(r, 200));
-  await firstRunSettled(ctx);
-  probe = await ctx.newPage();
-  await probe.goto(url("sidebar", "library.html"));
-  const strata = await probe.evaluate(() => "strata" in chrome);
+  const why = windowedUnavailable();
+  test.skip(!!why, why);
+  let strata: boolean;
+  ({ ctx, probe, strata } = await launchWindowed());
   test.skip(!strata, "needs a Strata build");
   page = await ctx.newPage();
   await page.goto("https://example.com/");
@@ -79,6 +61,8 @@ test("Ctrl D saves the page and shows the whole save card under the toolbar", as
 });
 
 test("Ctrl B opens the sidebar and Ctrl Shift A puts the cursor in its search", async () => {
+  // With the sidebar hosted in the tab strip, Ctrl B folds the column instead: hosted.spec.ts.
+  test.skip(await probe.evaluate(() => "getSidebarState" in chrome.strata), "hosted sidebar: see hosted.spec.ts");
   await focusPage();
   key("ctrl+b");
   const panel = async () => (await views()).find((v) => v.path === "/panel.html");

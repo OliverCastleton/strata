@@ -86,6 +86,9 @@ Backed by the window's `tabs::VerticalTabStripStateController::From(browser)` (`
   patch never starts a day-long CI build.
 
 ## Manual checks on the first build
+`extensions/e2e/hosted.spec.ts` automates parts of 1, 2 and 4 on Linux (each window's own tabs, `Ctrl B`,
+hover open and close without moving the page, narrow-window folding, `Ctrl Shift A`): run
+`scripts/test_release.sh -- hosted` against the first Linux release with the patches. The rest are by hand.
 1. New window: the Strata tree on the left, no native tab list, no native New tab button. Tabs, groups,
    menus, drag and drop, `Ctrl Shift A` work as in the side panel. A second window lists its own tabs.
 2. Collapse (header button, rail's top button, `Ctrl B`): the column becomes the 56 px rail; hovering it
