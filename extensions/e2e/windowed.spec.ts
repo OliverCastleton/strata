@@ -70,4 +70,21 @@ test("Ctrl B opens the sidebar and Ctrl Shift A puts the cursor in its search", 
   await focusPage();
   key("ctrl+shift+a");
   await expect.poll(async () => (await panel())?.focused, { timeout: 5000 }).toBe("search");
+  // The keys typed next land in that search, not in the page: the caret alone is not enough. Only the
+  // browser can move the window's focus (chrome.strata.focusSidebar, sidebar-api patch); r9 has not got it.
+  if (!(await probe.evaluate(() => "focusSidebar" in chrome.strata))) {
+    test.info().annotations.push({ type: "known gap", description: "typed keys miss the search without chrome.strata.focusSidebar" });
+    key("Escape");
+    return;
+  }
+  key("v");
+  key("o");
+  key("l");
+  const typed = () =>
+    probe.evaluate(() => {
+      const w = chrome.extension.getViews().find((v) => v.location.pathname === "/panel.html");
+      return w?.document.querySelector<HTMLInputElement>("#search")?.value ?? "";
+    });
+  await expect.poll(typed, { timeout: 5000 }).toBe("vol");
+  key("Escape");
 });

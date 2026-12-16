@@ -21,6 +21,22 @@ export function sidebarApi(): StrataSidebarApi | undefined {
   return s?.getSidebarState && s.setSidebarCollapsed ? (s as StrataSidebarApi) : undefined;
 }
 
+/**
+ * Give this page the keyboard (chrome.strata.focusSidebar, sidebar-api patch). Focusing an element from
+ * script moves only the caret: typed keys keep going to the window's focused view until the page itself is
+ * focused. False without the API.
+ */
+export async function takeKeyboard(): Promise<boolean> {
+  const focus = (chrome as unknown as { strata?: { focusSidebar?: () => Promise<void> } }).strata?.focusSidebar;
+  if (!focus) return false;
+  try {
+    await focus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Chromium's collapsed column is 56 px and the narrowest expanded one 126 px. */
 export const RAIL_MAX_WIDTH = 100;
 

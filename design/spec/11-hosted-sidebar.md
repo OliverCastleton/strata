@@ -85,6 +85,13 @@ Backed by the window's `tabs::VerticalTabStripStateController::From(browser)` (`
   `a1/hosted-sidebar` until they build on the Windows machine (`scripts/laptop/README.md`), so a broken
   patch never starts a day-long CI build.
 
+## Keyboard focus
+Focusing the search from script moves only the caret: in r9 the keys typed after `Ctrl Shift A` went
+nowhere until the sidebar was clicked. `chrome.strata.focusSidebar()` (sidebar-api patch) focuses the
+calling page's WebContents, and the views::WebView hosting it, side panel or column, follows
+(`OnWebContentsFocused`). The sidebar calls it from `Ctrl Shift A`; `windowed.spec.ts` checks that typed
+keys reach the search on a build that has it.
+
 ## Manual checks on the first build
 `extensions/e2e/hosted.spec.ts` automates parts of 1, 2 and 4 on Linux (each window's own tabs, `Ctrl B`,
 hover open and close without moving the page, narrow-window folding, `Ctrl Shift A`): run

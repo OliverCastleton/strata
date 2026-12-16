@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { autoCollapse, showsRail, sidebarApi, type AutoState } from "../src/hosted";
+import { autoCollapse, showsRail, sidebarApi, takeKeyboard, type AutoState } from "../src/hosted";
 
 describe("showsRail", () => {
   it("is the rail at the collapsed width only", () => {
@@ -53,5 +53,27 @@ describe("sidebarApi", () => {
   it("is found with it", () => {
     g.chrome = { strata: { getSidebarState: () => Promise.resolve(), setSidebarCollapsed: () => Promise.resolve() } };
     expect(sidebarApi()).toBeDefined();
+  });
+});
+
+describe("takeKeyboard", () => {
+  const g = globalThis as unknown as { chrome?: unknown };
+  const saved = g.chrome;
+  afterEach(() => {
+    g.chrome = saved;
+  });
+  it("does nothing without Strata's patch", async () => {
+    g.chrome = { strata: {} };
+    expect(await takeKeyboard()).toBe(false);
+  });
+  it("asks the browser for the keyboard with it", async () => {
+    let asked = 0;
+    g.chrome = { strata: { focusSidebar: () => Promise.resolve(void asked++) } };
+    expect(await takeKeyboard()).toBe(true);
+    expect(asked).toBe(1);
+  });
+  it("reports a refusal instead of throwing", async () => {
+    g.chrome = { strata: { focusSidebar: () => Promise.reject(new Error("Only a page can take the focus")) } };
+    expect(await takeKeyboard()).toBe(false);
   });
 });

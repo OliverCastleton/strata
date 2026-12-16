@@ -42,7 +42,7 @@ import {
   skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
 } from "../../shared/ui";
 import { hostParams } from "./host";
-import { showsRail, sidebarApi } from "./hosted";
+import { showsRail, sidebarApi, takeKeyboard } from "./hosted";
 
 let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
 let mirrorOn = true;
@@ -1819,10 +1819,14 @@ async function main(): Promise<void> {
     const v = raw as { at?: number; windowId?: number } | undefined;
     if (!v?.at || Date.now() - v.at > 5000 || (v.windowId !== undefined && v.windowId !== windowId)) return;
     void chrome.storage.session.remove(FIND_KEY);
-    window.focus();
     const input = $<HTMLInputElement>("#search");
-    input.focus();
-    input.select();
+    const caret = () => {
+      input.focus();
+      input.select();
+    };
+    caret();
+    // The keys typed next must reach the search too, not only the caret.
+    void takeKeyboard().then((took) => took && caret());
   };
   void chrome.storage.session.get(FIND_KEY).then((g) => focusFind(g[FIND_KEY]));
   chrome.storage.session.onChanged.addListener((c) => {
