@@ -91,7 +91,7 @@
 +_CHROMIUM = re.compile(
 +    r'(?<!open source )(?<!open-source )(?<!ungoogled )(?<!ungoogled-)'
 +    r'(?<![A-Za-z])Chromium(?![A-Za-z])'
-+    r'(?! ?OS\b)(?! open[ -]source)(?! [Pp]roject)(?! Authors)')
++    r'(?! ?OS\b)(?!(?:</a>)? open[ -]source)(?! [Pp]roject)(?! Authors)')
 +
 +
 +def IsBrandedSource(path):

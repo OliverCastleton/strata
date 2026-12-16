@@ -57,3 +57,10 @@ def test_renamed_settings_labels():
     assert sb.Rename("IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_CHROME_PANELS", "Chrome Panels") == "Side panels"
     assert sb.Rename("IDS_SETTINGS_SIDE_PANEL_POSITION", "Side panel position") == "Side panel position"
     assert sb.Rename(None, "text") == "text"
+
+
+def test_upstream_credit_inside_a_link_stays_chromium():
+    # IDS_VERSION_UI_LICENSE as grit hands it over, placeholders expanded (seen wrong in r9's About page).
+    text = ('Chromium is made possible by the <a target="_blank" href="$1" aria-description="$3">Chromium</a> '
+            'open source project and other <a target="_blank" href="$2" aria-description="$3">open source software</a>.')
+    assert sb.Rebrand(text) == text.replace("Chromium is made", "Strata is made", 1)
