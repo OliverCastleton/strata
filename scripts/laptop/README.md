@@ -51,6 +51,9 @@ powershell -ExecutionPolicy Bypass -File scripts\laptop\build.ps1 -Install
   change to `flags.strata.gn` needs it. `-NoPackage` skips the zip and installer.
 - If the first build fails while compiling, fix the patch (below) and run `build.ps1` again. It continues
   from where it stopped instead of starting over.
+- `scripts\laptop\test.ps1` then runs the extensions' end-to-end tests headless against that build
+  (`out\Default\chrome.exe`), also over SSH. Arguments go to Playwright (`test.ps1 strata-build`). The
+  windowed tests need Linux (xdotool) and skip.
 
 ## Working on a C++ patch
 
