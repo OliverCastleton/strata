@@ -49,12 +49,14 @@ tried on a local Windows machine (`scripts/laptop/README.md`) before it lands, b
 ## Seen in the real build (r9, 16 Dec 2026)
 `scripts/test_release.sh` runs the e2e tests in a release, headless. In r9 the name, DuckDuckGo, vertical
 tabs, the profile folder, workspaces, shortcuts and the theme API work. Still Chromium's or Google's:
-- the app logo (window, Settings, About, Windows executable): the Strata icons in `design/icons` are used
-  only by the shortcuts and the desktop entry. Patches cannot carry images, so this needs a build step that
-  copies them into the source tree (`chrome/app/theme/chromium/`), in `scripts/laptop/build.ps1` and in
-  both CI builds;
+- the app logo (window, Settings, About, Windows executable): now `scripts/brand_icons.py`, which the
+  build runs right after the patches (`scripts/overlay.py` adds the step to both platform builds);
 - in Settings: "You and Google" with "Google services", "Chrome Colors", and the side panel rows
-  "Google Search" and "Chrome Panels".
+  "Google Search" and "Chrome Panels": now renamed by `rebrand-strings.patch` (Profile, Services, Colors,
+  Side panels), and the Google Search row is gone.
+
+Both wait for their first build (branch `a1/branding`): check the window, taskbar and About logo, and
+Settings > Appearance, on Windows and Linux.
 
 ## Later
 Sectioned address-bar dropdown (costly patch), workspaces.
