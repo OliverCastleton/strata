@@ -10,7 +10,8 @@
 #
 # Downloads go to ${XDG_CACHE_HOME:-~/.cache}/strata-releases/<tag>/ and are checked against the release's
 # SHA256SUMS. The extensions are built into out/e2e-extensions/ (Strata's own; uBlock Origin Lite and the
-# Web Store add-on are left out: they need no tests here). Needs curl, tar, node/npm, python3.
+# Web Store add-on are left out: they need no tests here). Needs curl, tar, node/npm, python3; for the
+# windowed tests (keyboard shortcuts) also Xvfb and xdotool (Debian: xvfb xdotool), or a display.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 repo="OliverCastleton/strata"
@@ -64,6 +65,20 @@ for name in sidebar home soros; do
   cp -r "$root/extensions/$name/dist" "$ext/$name"
 done
 cp -r "$root/extensions/pip" "$ext/pip"
+
+# The windowed tests (shortcuts) need a display and xdotool: start a virtual display if there is none.
+xvfb_pid=""
+if [ -z "${DISPLAY:-}" ] && command -v Xvfb >/dev/null && command -v xdotool >/dev/null; then
+  for n in $(seq 90 120); do
+    [ -e "/tmp/.X11-unix/X$n" ] || [ -e "/tmp/.X$n-lock" ] || { display=":$n"; break; }
+  done
+  Xvfb "$display" -screen 0 1440x900x24 -nolisten tcp >/dev/null 2>&1 &
+  xvfb_pid=$!
+  trap 'kill "$xvfb_pid" 2>/dev/null' EXIT
+  export DISPLAY="$display"
+  sleep 1
+fi
+[ -n "${DISPLAY:-}" ] || echo "No display (install xvfb and xdotool): the windowed tests will skip."
 
 cd "$root/extensions/e2e"
 [ -d node_modules ] || npm ci --silent

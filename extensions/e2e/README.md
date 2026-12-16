@@ -33,6 +33,9 @@ scripts/test_release.sh                    # or: scripts/test_release.sh v159.0.
 scripts/test_release.sh --binary ~/src/out/Default/chrome   # a local build
 ```
 
+`windowed.spec.ts` presses Strata's shortcuts (`Ctrl D`, `Ctrl B`, `Ctrl Shift A`) in a real window, which
+needs a display and `xdotool`; the script starts a virtual one (Xvfb) when there is none.
+
 ## Opt-in
 
 - `omarchy.spec.ts` runs the Arch package's Omarchy theme host for real (Linux only).
