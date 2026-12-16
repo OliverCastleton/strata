@@ -26,6 +26,24 @@
  ../../../../tools/grit/grit/extern/tclib.py
 +../../../../tools/grit/grit/strata_branding.py
  create_string_rc.py
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -672,12 +672,9 @@
+       "tabStripUnificationEnabled",
+       base::FeatureList::IsEnabled(tabs::kTabStripUnification));
+ 
+-  std::string configurable_alignments_json;
+-  base::JSONWriter::Write(
+-      side_panel_prefs::GetConfigurableSidePanelAlignments(profile),
+-      &configurable_alignments_json);
+-  html_source->AddString("configurableSidePanelAlignments",
+-                         configurable_alignments_json);
++  // Strata: the only configurable side panel is Google Search AI Mode (contextual tasks), which Strata
++  // does not offer; list none, so Settings shows no "Google Search" row.
++  html_source->AddString("configurableSidePanelAlignments", "[]");
+ 
+ #if BUILDFLAG(IS_LINUX)
+   bool show_custom_chrome_frame = ui::OzonePlatform::GetInstance()
 --- a/tools/grit/grit.pydeps
 +++ b/tools/grit/grit.pydeps
 @@ -64,6 +64,7 @@
@@ -46,18 +64,19 @@
  
  
  # Matches exactly three dots ending a line or followed by whitespace.
-@@ -291,6 +292,8 @@
+@@ -291,6 +292,9 @@
        msg = _ELLIPSIS_PATTERN.sub(_ELLIPSIS_SYMBOL, msg)
      # Always remove all byte order marks (\uFEFF) https://crbug.com/1033305
      msg = msg.replace('\ufeff', '')
 +    if strata_branding.IsBrandedSource(self.source):
 +      msg = strata_branding.Rebrand(msg)
++    msg = strata_branding.Rename(self.attrs.get('name'), msg)
      return msg.replace('[GRITLANGCODE]', lang)
  
    def NameOrOffset(self):
 --- /dev/null
 +++ b/tools/grit/grit/strata_branding.py
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,43 @@
 +# Strata: show the product as "Strata" instead of "Chromium" in the branded
 +# strings (chromium_strings.grd and its parts, components_chromium_strings.grd)
 +# and in every translation of them. The .grd and .xtb files stay untouched, so
@@ -85,3 +104,19 @@
 +  if 'Chromium' not in text:
 +    return text
 +  return _CHROMIUM.sub('Strata', text)
++
++
++# Settings labels that name Google or Chrome for what is Strata's own, by message name. The
++# replacement is English in every language: these few labels then read in English elsewhere.
++_RENAMED = {
++    'IDS_SETTINGS_PEOPLE': 'Profile',  # "You and Google"
++    'IDS_SETTINGS_GOOGLE_SERVICES_PAGE_TITLE': 'Services',  # "Google services"
++    'IDS_SETTINGS_CHROME_COLORS': 'Colors',  # "Chrome Colors"
++    'IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_CHROME_PANELS': 'Side panels',  # "Chrome Panels"
++}
++
++
++def Rename(name, text):
++  '''The replacement for message |name| when Strata renames it, else |text|.'''
++  return _RENAMED.get(name, text)
++

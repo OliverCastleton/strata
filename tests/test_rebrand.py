@@ -47,3 +47,13 @@ def test_upstream_project_keeps_its_name():
     assert sb.Rebrand("Chromium OS and ChromiumOS") == "Chromium OS and ChromiumOS"
     assert sb.Rebrand("ungoogled-chromium, chromium.org") == "ungoogled-chromium, chromium.org"
     assert sb.Rebrand("no name here") == "no name here"
+
+
+def test_renamed_settings_labels():
+    assert sb.Rename("IDS_SETTINGS_PEOPLE", "You and Google") == "Profile"
+    assert sb.Rename("IDS_SETTINGS_PEOPLE", "Sie und Google") == "Profile"
+    assert sb.Rename("IDS_SETTINGS_GOOGLE_SERVICES_PAGE_TITLE", "Google services") == "Services"
+    assert sb.Rename("IDS_SETTINGS_CHROME_COLORS", "Chrome Colors") == "Colors"
+    assert sb.Rename("IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_CHROME_PANELS", "Chrome Panels") == "Side panels"
+    assert sb.Rename("IDS_SETTINGS_SIDE_PANEL_POSITION", "Side panel position") == "Side panel position"
+    assert sb.Rename(None, "text") == "text"
