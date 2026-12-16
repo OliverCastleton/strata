@@ -1,5 +1,8 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { chromium } from "@playwright/test";
 import { IDS, collectErrors, expect, extensionFolders, test, url } from "./fixtures";
-import { basename } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 test("every bundled extension loads with its pinned id", async ({ ctx }) => {
   const running = new Set(ctx.serviceWorkers().map((w) => new URL(w.url()).host));
@@ -112,4 +115,47 @@ test("the save card popup grows with its card (it was cut to 120 px in r9)", asy
   expect(got.overflow).toBe("visible");
   expect(got.page).toBeGreaterThanOrEqual(400);
   await p.close();
+});
+
+test("the DuckDuckGo skin styles results and stays on when DuckDuckGo resets html's classes", async ({ ctx }) => {
+  // The hand-written fixture stands in for DuckDuckGo (a server gets its bot challenge). DuckDuckGo
+  // replaces the html element's class list while it loads; a class marking the skin was wiped with it.
+  const page = readFileSync(resolve(import.meta.dirname, "../sidebar/test/fixtures/ddg-results.html"), "utf8");
+  await ctx.route("https://duckduckgo.com/**", (r) => r.fulfill({ contentType: "text/html", body: page }));
+  try {
+    const p = await ctx.newPage();
+    const errors = collectErrors(p);
+    await p.goto("https://duckduckgo.com/?q=volcano");
+    const html = p.locator("html");
+    await expect(html).toHaveAttribute("data-strata-serp", "");
+    await expect(p.locator("#strata-serp-style")).toHaveCount(1);
+    await p.evaluate(() => { document.documentElement.className = "js react has-footer"; });
+    await p.waitForTimeout(300);
+    await expect(html).toHaveAttribute("data-strata-serp", "");
+    expect(errors).toEqual([]);
+    await p.close();
+  } finally {
+    await ctx.unroute("https://duckduckgo.com/**");
+  }
+});
+
+test("Soros for Strata shows its options page on the first start only", async () => {
+  // Strata loads its extensions from the command line, and Chromium reports each start as an install.
+  const profile = mkdtempSync(join(tmpdir(), "strata-restart-"));
+  const options = `chrome-extension://${IDS.soros}/options.html`;
+  const start = async () => {
+    const dirs = extensionFolders().join(",");
+    const ctx = await chromium.launchPersistentContext(profile, {
+      channel: "chromium",
+      headless: true,
+      executablePath: process.env.CHROMIUM_PATH || undefined,
+      args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`],
+    });
+    await new Promise((r) => setTimeout(r, 3000));
+    const shown = ctx.pages().some((p) => p.url().startsWith(options));
+    await ctx.close();
+    return shown;
+  };
+  expect(await start()).toBe(true);
+  expect(await start()).toBe(false);
 });

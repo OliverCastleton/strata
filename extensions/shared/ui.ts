@@ -107,20 +107,27 @@ export function paintKit(root: HTMLElement, p: UiPrefs, systemDark: boolean): vo
  */
 export async function applyKit(root: HTMLElement = document.documentElement): Promise<UiPrefs> {
   const media = matchMedia("(prefers-color-scheme: dark)");
-  let prefs = await loadPrefs();
+  // Listen before reading: a change saved while the first read is under way (the Omarchy colours arrive
+  // right as Strata starts) would otherwise be lost until the next one.
+  let prefs: UiPrefs | undefined;
+  let changed = false;
   const apply = () => {
+    if (!prefs) return;
     paintKit(root, prefs, media.matches);
     root.dataset.os = osName();
   };
-  apply();
-  media.addEventListener("change", apply);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[KEY]) {
       prefs = normalizePrefs(changes[KEY].newValue);
+      changed = true;
       apply();
     }
   });
-  return prefs;
+  media.addEventListener("change", apply);
+  const loaded = await loadPrefs();
+  if (!changed) prefs = loaded;
+  apply();
+  return prefs!;
 }
 
 // ------------------------------------------------------------------ icons
