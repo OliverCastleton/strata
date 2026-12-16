@@ -332,8 +332,20 @@ chrome.alarms.onAlarm.addListener((a) => {
 chrome.runtime.onStartup.addListener(() => void fetchPolicy());
 chrome.runtime.onInstalled.addListener((d) => {
   void fetchPolicy();
-  if (d.reason === "install") void chrome.runtime.openOptionsPage();
+  if (d.reason === "install") void welcomeOnce();
 });
+
+/**
+ * Show the options page the first time only. Strata loads its bundled extensions from the command line,
+ * and Chromium reports every start of such an extension as an install: without the note this opened at
+ * every launch.
+ */
+async function welcomeOnce(): Promise<void> {
+  const got = (await chrome.storage.local.get(["config", "welcomed"])) as { config?: Partial<Config>; welcomed?: boolean };
+  if (got.welcomed || got.config?.server) return;
+  await chrome.storage.local.set({ welcomed: true });
+  await chrome.runtime.openOptionsPage();
+}
 void look();
 
 // Ctrl+Shift+S (the kit's binding) opens the Soros side panel in this window.

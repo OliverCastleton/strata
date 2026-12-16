@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Soros for Strata",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Soros Time in the browser: site time tracking, and Focus sessions and limits that block sites. Only the site (youtube.com) is sent to your own Soros server.",
   "minimum_chrome_version": "116",
   "permissions": [
