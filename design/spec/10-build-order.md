@@ -43,6 +43,8 @@ works; the manual list in `06` passes.
 ## 6. Patches (the plan's Phase 1 and after)
 Host the sidebar and hide the tab strip, then shortcuts (`Ctrl D`, `Ctrl B`, `Ctrl Shift A`), the save
 card under the address bar, the hover rail and auto-collapse, horizontal tabs.
+The shortcuts are done. Hosting, the rail and auto-collapse: `11-hosted-sidebar.md`. C++ work is built and
+tried on a local Windows machine (`scripts/laptop/README.md`) before it lands, because a CI build takes over a day.
 
 ## Later
 Sectioned address-bar dropdown (costly patch), workspaces.

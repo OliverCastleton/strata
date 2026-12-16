@@ -18,6 +18,7 @@ kit. If the code has moved on since that commit, check each "today" statement be
 | `08-keyboard.md` | all shortcuts |
 | `09-data-and-sync.md` | storage, migration, sync. **Read before writing any code** |
 | `10-build-order.md` | milestones and acceptance checks |
+| `11-hosted-sidebar.md` | milestone 6: the sidebar replaces the tab strip (C++ patch) |
 
 ## When sources disagree
 1. This spec decides behaviour.
