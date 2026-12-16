@@ -76,9 +76,13 @@ Their IDs are fixed by the `key` in each manifest, so settings survive updates:
 
 ## Building locally
 
-Follow the platform repo's own instructions inside `upstream/windows` or `upstream/linux`,
+On Windows 11, `scripts/laptop/` sets up the machine, builds the way CI does, and keeps the built
+tree for quick rebuilds while working on C++ patches (`scripts/strata_dev.py`). See
+[scripts/laptop/README.md](scripts/laptop/README.md).
+
+Otherwise follow the platform repo's own instructions inside `upstream/windows` or `upstream/linux`,
 after running `python3 scripts/overlay.py <windows|linux> upstream/<platform>`.
-A first build needs about 100 GB of disk and several hours; later builds are incremental.
+A first build needs about 150 GB of disk and several hours; later builds are incremental.
 
 ## Updating a patch
 
