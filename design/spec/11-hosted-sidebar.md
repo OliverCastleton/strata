@@ -91,6 +91,11 @@ Backed by the window's `tabs::VerticalTabStripStateController::From(browser)` (`
 2. Collapse (header button, rail's top button, `Ctrl B`): the column becomes the 56 px rail; hovering it
    opens the full tree over the page without moving the page; leaving closes it; a menu or the search
    having focus keeps it open.
+   Then, collapsed, hover to open the tree, click a tab and move the pointer onto the page: the tree must
+   close. Chromium keeps the column open while focus is inside it (`UpdateExpandOnHoverState`), and the
+   sidebar page may keep focus after the click. If it stays open: give focus back to the page after a tab is
+   picked while expanded on hover (C++: on the sidebar's hover exit, if the column is expanded on hover,
+   focus the active tab's contents), keeping the search field's focus as the one reason to stay open.
 3. Drag the column's right edge: the tree follows; narrower than 126 px snaps to the rail.
 4. Shrink the window below 900 px: it collapses; widen it: it expands. Collapse by hand, shrink and widen:
    it stays collapsed.
