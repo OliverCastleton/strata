@@ -42,6 +42,7 @@ import {
   skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
 } from "../../shared/ui";
 import { hostParams } from "./host";
+import { showsRail, sidebarApi } from "./hosted";
 
 let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
 let mirrorOn = true;
@@ -61,6 +62,11 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let windowId = -1;
+/** In the browser's tab strip column (Strata's host-sidebar patch) rather than the side panel. */
+let hosted = false;
+/** The browser's collapse state for this window's column, when hosted with the sidebar API. */
+let hostCollapsed = false;
+const hostApi = sidebarApi();
 let state: State;
 let tabs: TabInfo[] = [];
 let tree: Node[] = [];
@@ -1586,7 +1592,7 @@ function renderRail(): void {
   const rail = $("#rail");
   rail.replaceChildren();
   const expand = iconBtn("expand", "Show full sidebar", "st-rail-item", 16);
-  expand.addEventListener("click", () => void mutate(["setCompact", false]));
+  expand.addEventListener("click", () => void setCollapsed(false));
   rail.append(expand);
   for (const t of pinnedTabs()) rail.append(railTab(t));
   rail.append(h("div", { className: "st-rail-sep" }));
@@ -1606,7 +1612,8 @@ function setPeek(on: boolean, delay: number): void {
   peekTimer = setTimeout(() => {
     const side = $("#side");
     if (!on && (menuOpen() || editing || dragKey || side.contains(document.activeElement))) return;
-    side.classList.toggle("is-peek", on && state.compact);
+    // Hosted, the browser itself opens the collapsed column over the page.
+    side.classList.toggle("is-peek", on && !hosted && state.compact);
   }, delay);
 }
 
@@ -1638,19 +1645,63 @@ async function showSoros(on: boolean): Promise<void> {
   if (ok) $("#soros-view").append(h("iframe", { src: SOROS_PANEL, title: "Soros", attrs: { allow: "clipboard-write" } }));
 }
 
+// ---------------------------------------------------------------- hosted column (spec 11)
+
+/** Rail or full tree: hosted, the column's width decides (the browser collapses it); otherwise the stored choice. */
+function compactNow(): boolean {
+  return hosted ? showsRail(window.innerWidth) : state.compact;
+}
+
+/** The header's Icons only button and the rail's expand button: the browser's column when hosted. */
+async function setCollapsed(collapsed: boolean): Promise<void> {
+  if (hosted && hostApi) {
+    await hostApi.setSidebarCollapsed(windowId, collapsed).catch(() => {});
+    await refreshHostState();
+  } else {
+    await mutate(["setCompact", collapsed]);
+  }
+}
+
+async function refreshHostState(): Promise<void> {
+  if (!hosted || !hostApi) return;
+  const s = await hostApi.getSidebarState(windowId).catch(() => undefined);
+  if (s) hostCollapsed = s.collapsed;
+  $<HTMLButtonElement>("#compact").setAttribute("aria-pressed", String(hostCollapsed));
+}
+
+function setupHosted(): void {
+  if (!hosted) return;
+  // Collapsing, expanding, the hover overlay and dragging the edge all change the page's width.
+  let lastCompact = compactNow();
+  let pending: ReturnType<typeof requestAnimationFrame> | undefined;
+  window.addEventListener("resize", () => {
+    if (pending !== undefined) return;
+    pending = requestAnimationFrame(() => {
+      pending = undefined;
+      if (compactNow() !== lastCompact) {
+        lastCompact = compactNow();
+        void render(true);
+      }
+      void refreshHostState();
+    });
+  });
+  void refreshHostState();
+}
+
 // ---------------------------------------------------------------- render loop
 
 async function render(force = false): Promise<void> {
   if (editing) return;
   if (force) lastSig = "";
-  $("#app").classList.toggle("is-compact", state.compact);
-  if (!state.compact) $("#side").classList.remove("is-peek");
-  $<HTMLButtonElement>("#compact").setAttribute("aria-pressed", String(state.compact));
+  const compact = compactNow();
+  $("#app").classList.toggle("is-compact", compact);
+  if (!compact) $("#side").classList.remove("is-peek");
+  $<HTMLButtonElement>("#compact").setAttribute("aria-pressed", String(hosted ? hostCollapsed : state.compact));
   renderPins();
   renderTabs();
   renderSaved();
   if (query.trim()) renderFinder();
-  if (state.compact) renderRail();
+  if (compact) renderRail();
 
   if (pendingRename && state.groups[pendingRename]) {
     const id = pendingRename;
@@ -1705,6 +1756,7 @@ async function main(): Promise<void> {
   $("#app").classList.toggle("is-hosted", host.hosted);
   // In the tab strip the browser names the window; getCurrent() would be the focused one.
   windowId = host.windowId ?? (await chrome.windows.getCurrent()).id ?? -1;
+  hosted = host.hosted;
   [state, tabs] = await Promise.all([load(), allTabs(), loadLibrary()]);
   const got = await chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
   sleepPrefs = normalizeSleep(got[SLEEP_KEY]);
@@ -1720,6 +1772,7 @@ async function main(): Promise<void> {
   }
 
   setupFinder();
+  setupHosted();
   void setupWorkspaces();
   // Ctrl Shift A (with Strata's patch): focus the search, also when that key press just opened the sidebar.
   const focusFind = (raw: unknown) => {
@@ -1744,7 +1797,7 @@ async function main(): Promise<void> {
     const r = $("#skin").getBoundingClientRect();
     void skinMenu(r.left, r.bottom + 4);
   });
-  $("#compact").addEventListener("click", () => void mutate(["setCompact", !state.compact]));
+  $("#compact").addEventListener("click", () => void setCollapsed(hosted ? !hostCollapsed : !state.compact));
   $("#soros").addEventListener("click", () => void showSoros(true));
   $("#soros-back").addEventListener("click", () => void showSoros(false));
   if ((await chrome.storage.session.get(sorosViewKey()))[sorosViewKey()] === "soros") void showSoros(true);
@@ -1775,7 +1828,7 @@ async function main(): Promise<void> {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       if ($("#app").classList.contains("is-soros")) void showSoros(false);
-      if (state.compact) $("#side").classList.add("is-peek");
+      if (!hosted && state.compact) $("#side").classList.add("is-peek");
       $<HTMLInputElement>("#search").focus();
     }
     if (e.key === "Escape" && !menuOpen()) {

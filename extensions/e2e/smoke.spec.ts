@@ -70,3 +70,26 @@ test("the sidebar lists tabs and opens Soros inside itself", async ({ ctx }) => 
   await panel.close();
   await other.close();
 });
+
+test("hosted in the tab strip column, the sidebar follows its width (spec 11)", async ({ ctx }) => {
+  const other = await ctx.newPage();
+  await other.goto(url("soros", "options.html"));
+  const windowId = await other.evaluate(async () => (await chrome.windows.getCurrent()).id);
+  const panel = await ctx.newPage();
+  const errors = collectErrors(panel);
+  // Collapsed column: the browser makes it 56 px wide.
+  await panel.setViewportSize({ width: 56, height: 700 });
+  await panel.goto(url("sidebar", `panel.html?host=strip&window=${windowId}`));
+  await expect(panel.locator("#app")).toHaveClass(/is-hosted/);
+  await expect(panel.locator("#app")).toHaveClass(/is-compact/);
+  await expect(panel.locator("#rail")).toBeVisible();
+  // Expanded (or open over the page on hover): the full tree, listing the window it was given.
+  await panel.setViewportSize({ width: 300, height: 700 });
+  await expect(panel.locator("#app")).not.toHaveClass(/is-compact/);
+  await expect(panel.locator("#tabs")).toContainText("Soros for Strata");
+  await panel.setViewportSize({ width: 56, height: 700 });
+  await expect(panel.locator("#app")).toHaveClass(/is-compact/);
+  expect(errors).toEqual([]);
+  await panel.close();
+  await other.close();
+});

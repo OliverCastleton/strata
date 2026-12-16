@@ -1,6 +1,7 @@
 // Background service worker: opens the side panel from the toolbar button and
 // keeps the stored model in step with the browser's tabs.
 
+import { autoCollapse, sidebarApi, type AutoState } from "./hosted";
 import { assignTab, createGroup, forgetTab, noteUrl, pruneClosed, reconcile, renameGroup, replaceTab, setGroupColor, tabChangedWindow } from "./model";
 import { MUTATE, applyOps, type MutateMessage } from "./ops";
 import { allTabs, load, newId, update } from "./store";
@@ -354,7 +355,56 @@ chrome.runtime.onStartup.addListener(setupMenus);
 /** Open the sidebar where the card will show. Must run before any await, while the click still counts. */
 function openPanel(windowId: number | undefined): void {
   if (windowId === undefined || windowId < 0) return;
+  if (hostApi) {
+    // With Strata's patch the sidebar is usually already shown in the tab strip column; a second copy in the
+    // side panel is only for windows with horizontal tabs. (Asking first costs the key press, so with
+    // horizontal tabs the side panel may stay closed; the toolbar button still opens it.)
+    void hostApi.getSidebarState(windowId).then(
+      (s) => (s.hosted ? undefined : chrome.sidePanel.open({ windowId })),
+      () => chrome.sidePanel.open({ windowId }),
+    ).catch(() => {});
+    return;
+  }
   chrome.sidePanel.open({ windowId }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- hosted column (spec 11)
+
+const hostApi = sidebarApi();
+
+/** Ctrl B: collapse or expand the tab strip column when the sidebar is hosted there. */
+async function toggleHosted(windowId: number): Promise<boolean> {
+  if (!hostApi) return false;
+  const s = await hostApi.getSidebarState(windowId).catch(() => undefined);
+  if (!s?.hosted) return false;
+  await hostApi.setSidebarCollapsed(windowId, !s.collapsed).catch(() => {});
+  return true;
+}
+
+// Auto-collapse below a 900 px window. Kept per window in session storage so a restarted worker remembers
+// which collapses were its own.
+const AUTO_KEY = "strata.sidebar.auto";
+async function checkWindowWidth(win: chrome.windows.Window): Promise<void> {
+  if (!hostApi || win.id === undefined || win.type !== "normal" || win.state === "minimized" || !win.width) return;
+  const s = await hostApi.getSidebarState(win.id).catch(() => undefined);
+  if (!s?.hosted) return;
+  const all = ((await chrome.storage.session.get(AUTO_KEY))[AUTO_KEY] ?? {}) as Record<string, AutoState>;
+  const { next, action } = autoCollapse(all[win.id], win.width, s.collapsed);
+  all[win.id] = next;
+  await chrome.storage.session.set({ [AUTO_KEY]: all });
+  if (action) await hostApi.setSidebarCollapsed(win.id, action === "collapse").catch(() => {});
+}
+if (hostApi) {
+  chrome.windows.onBoundsChanged?.addListener((w) => void checkWindowWidth(w));
+  chrome.windows.onCreated.addListener((w) => void checkWindowWidth(w));
+  chrome.windows.onRemoved.addListener((id) => {
+    void chrome.storage.session.get(AUTO_KEY).then((got) => {
+      const all = (got[AUTO_KEY] ?? {}) as Record<string, AutoState>;
+      if (!(id in all)) return;
+      delete all[id];
+      return chrome.storage.session.set({ [AUTO_KEY]: all });
+    });
+  });
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -407,8 +457,12 @@ chrome.commands.onCommand.addListener((command, tab) => {
   } else if (command === "toggle-sidebar") {
     const windowId = tab?.windowId;
     if (windowId === undefined || windowId < 0) return;
-    if (panelOpen.has(windowId) && sp.close) void sp.close({ windowId }).catch(() => {});
-    else openPanel(windowId);
+    const sidePanel = () => {
+      if (panelOpen.has(windowId) && sp.close) void sp.close({ windowId }).catch(() => {});
+      else chrome.sidePanel.open({ windowId }).catch(() => {});
+    };
+    if (hostApi) void toggleHosted(windowId).then((done) => done || sidePanel());
+    else sidePanel();
   } else if (command === "find") {
     // Open the sidebar and put the cursor in its search (the panel reads this key, also when it opens).
     openPanel(tab?.windowId);
