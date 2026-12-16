@@ -83,7 +83,8 @@ function ensureParams(): boolean {
 // ---------------------------------------------------------------- layer 2: our stylesheet
 
 function css(p: SerpPalette): string {
-  const s = "html.strata-serp";
+  // An attribute, not a class: DuckDuckGo replaces the html element's whole class list as it loads.
+  const s = "html[data-strata-serp]";
   return `
 ${s} { --sx-page:${p.page}; --sx-surface:${p.surface}; --sx-raised:${p.raised}; --sx-text:${p.text}; --sx-text-2:${p["text-2"]}; --sx-text-3:${p["text-3"]};
   --sx-accent:${p.accent}; --sx-accent-text:${p["accent-text"]}; --sx-border:${p.border}; --sx-hover:${p.hover}; --sx-radius:${p["radius-lg"]}; color-scheme:${dark() ? "dark" : "light"}; }
@@ -193,7 +194,7 @@ function query(): string {
 }
 
 function clearAll(): void {
-  document.documentElement.classList.remove("strata-serp");
+  document.documentElement.removeAttribute("data-strata-serp");
   for (const a of ["data-sx-layout", "data-sx-density", "data-sx-width", "data-sx-icons"]) document.documentElement.removeAttribute(a);
   document.querySelectorAll(`[${HOST_ATTR}]`).forEach((e) => e.remove());
   document.querySelectorAll<HTMLElement>(".strata-hidden, [data-sx-higher]").forEach((e) => {
@@ -235,7 +236,7 @@ async function apply(): Promise<void> {
       return;
     }
     const html = document.documentElement;
-    html.classList.add("strata-serp");
+    html.setAttribute("data-strata-serp", "");
     html.setAttribute("data-sx-layout", prefs.layout);
     html.setAttribute("data-sx-density", prefs.density);
     html.setAttribute("data-sx-width", prefs.width);

@@ -14,14 +14,15 @@ type, and write a separate adapter stylesheet against the real page.
 3. **Our additions:** site rules, the library box, "Saved in" marks, the Tune panel.
 
 ## Fail safe
-- All rules are scoped under `html.strata-serp`. Add that class only after finding result elements.
-  If none are found, DuckDuckGo shows untouched.
+- All rules are scoped under `html[data-strata-serp]`. Add that attribute only after finding result
+  elements. If none are found, DuckDuckGo shows untouched. (Not a class: DuckDuckGo replaces the html
+  element's class list while it loads, which turned the skin off at random.)
 - A **Use DuckDuckGo's look** switch in Tune turns everything off immediately, and stays off.
 - Re-apply on page changes with a `MutationObserver` (debounced). Never loop on our own changes.
 - Injected boxes live in closed shadow roots so page CSS and ours do not mix.
 - Keep selectors in one file with the date they were checked.
 
-Selectors seen in community styles, **not verified**, check on the live page first:
+Selectors, checked on the live page on 16 Dec 2026 (`serp-selectors.ts`):
 `[data-testid="mainline"]`, `li[data-layout="organic"]`, `article[data-testid="result"]`,
 `[data-testid="result-title-a"]`, `[data-testid="result-extras-url-link"]`.
 
