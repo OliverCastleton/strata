@@ -63,3 +63,37 @@ def test_patches_apply_to_pristine_files(tmp_path):
 def test_check_patches_passes():
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_patches.py")], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
+
+
+def ungoogled_patches() -> Path | None:
+    """ungoogled-chromium's patch folder: $STRATA_UGC, or the one in the pinned upstream/linux."""
+    import os
+    for candidate in (os.environ.get("STRATA_UGC"), ROOT / "upstream" / "linux" / "ungoogled-chromium"):
+        if candidate and (Path(candidate) / "patches" / "series").is_file():
+            return Path(candidate) / "patches"
+    return None
+
+
+def test_patches_apply_after_ungoogled_chromiums(tmp_path):
+    """As in the real build: ungoogled-chromium's patches first (the parts that touch files Strata patches,
+    which tests/fixtures holds), then Strata's series, with GNU patch's default fuzz but no fuzz used."""
+    import re
+    ugc = ungoogled_patches()
+    fixtures = ROOT / "tests" / "fixtures" / "src"
+    if ugc is None or not fixtures.exists():
+        pytest.skip("needs ungoogled-chromium's patches (upstream/linux checked out, or STRATA_UGC=<its dir>)")
+    src = tmp_path / "src"
+    shutil.copytree(fixtures, src)
+    have = {p.relative_to(src).as_posix() for p in src.rglob("*") if p.is_file()}
+    for entry in overlay.read_series(ugc / "series"):
+        parts = re.split(r"(?m)^(?=--- )", (ugc / entry).read_text(encoding="utf-8", errors="replace"))
+        keep = [p for p in parts[1:] if (m := re.search(r"(?m)^\+\+\+ b/(\S+)", p)) and m.group(1) in have]
+        if keep:
+            r = subprocess.run(["patch", "-p1", "--forward", "--ignore-whitespace"], input="".join(keep),
+                               cwd=src, capture_output=True, text=True)
+            assert r.returncode == 0, f"ungoogled {entry}: {r.stdout}{r.stderr}"
+    for entry in overlay.read_series(ROOT / "patches" / "series"):
+        r = subprocess.run(["patch", "-p1", "--forward", "--ignore-whitespace", "-i", str(ROOT / "patches" / entry)],
+                           cwd=src, capture_output=True, text=True)
+        assert r.returncode == 0, f"{entry} after ungoogled-chromium's patches: {r.stdout}{r.stderr}"
+        assert "fuzz" not in r.stdout, f"{entry} applies only with fuzz after ungoogled-chromium's: {r.stdout}"
