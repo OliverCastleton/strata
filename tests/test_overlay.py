@@ -17,6 +17,11 @@ def make_platform(tmp_path: Path, flags_name: str) -> Path:
     (repo / "patches").mkdir(parents=True)
     (repo / "patches" / "series").write_text("ungoogled-chromium/windows/foo.patch\n")
     (repo / flags_name).write_text("is_official_build=true\n")
+    # The lines of the platforms' build scripts that Strata's logo step is placed by.
+    (repo / "build.py").write_text("        )\n\n        # Substitute domains\n        x = 1\n")
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "shared.sh").write_text(
+        'apply_patches() {\n\t\t"${_main_repo}/utils/patches.py" apply "${_src_dir}" "${_main_repo}/patches" "${_root}/patches"\n\t\ttouch x\n}\n')
     return repo
 
 
@@ -97,3 +102,35 @@ def test_patches_apply_after_ungoogled_chromiums(tmp_path):
                            cwd=src, capture_output=True, text=True)
         assert r.returncode == 0, f"{entry} after ungoogled-chromium's patches: {r.stdout}{r.stderr}"
         assert "fuzz" not in r.stdout, f"{entry} applies only with fuzz after ungoogled-chromium's: {r.stdout}"
+
+@pytest.mark.parametrize("platform,flags,script", [("windows", "flags.windows.gn", "build.py"), ("linux", "flags.linux.gn", "scripts/shared.sh")])
+def test_overlay_adds_the_logo_step_once(tmp_path, platform, flags, script):
+    repo = make_platform(tmp_path, flags)
+    overlay.overlay(platform, repo)
+    overlay.overlay(platform, repo)
+    text = (repo / script).read_text()
+    assert text.count("brand_icons.py") == 1
+    lines = text.splitlines()
+    step = next(i for i, l in enumerate(lines) if "brand_icons.py" in l)
+    if platform == "windows":
+        assert lines.index("        # Substitute domains") > step
+    else:
+        assert "utils/patches.py" in lines[step - 1] and lines[step + 1] == "\t\ttouch x"
+    assert (repo / "strata" / "scripts" / "brand_icons.py").is_file()
+    assert (repo / "strata" / "design" / "icons" / "chromium" / "chromium" / "win" / "chromium.ico").is_file()
+
+
+def test_overlay_stops_when_the_build_script_changed(tmp_path):
+    repo = make_platform(tmp_path, "flags.linux.gn")
+    (repo / "scripts" / "shared.sh").write_text("apply_patches() { something else; }\n")
+    with pytest.raises(RuntimeError, match="ICON_HOOKS"):
+        overlay.overlay("linux", repo)
+
+
+def test_logo_step_matches_the_pinned_upstreams():
+    """The anchors exist in the checked-out platform repos (skipped where upstream/ is not checked out)."""
+    for platform, (name, anchor, _) in overlay.ICON_HOOKS.items():
+        path = ROOT / "upstream" / platform / name
+        if not path.is_file():
+            pytest.skip("upstream submodules are not checked out here")
+        assert path.read_text(encoding="utf-8").count(anchor) == 1, path

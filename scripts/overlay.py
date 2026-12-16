@@ -20,6 +20,25 @@ ROOT = Path(__file__).resolve().parent.parent
 MARKER = "# --- strata overlay ---"
 FLAGS_FILES = {"windows": "flags.windows.gn", "linux": "flags.linux.gn"}
 
+# Strata's logo (scripts/brand_icons.py) is copied over Chromium's right after the patches are
+# applied: the platform's own build gets one more step, inserted after the line it patches with.
+# A file Strata ships into the platform repo, under strata/.
+ICON_FILES = ["scripts/brand_icons.py", "design/icons/chromium"]
+ICON_HOOKS = {
+    "windows": (
+        "build.py",
+        "        # Substitute domains\n",
+        "        # Strata: its logo in place of Chromium's\n"
+        "        subprocess.run([sys.executable, str(_ROOT_DIR / 'strata' / 'scripts' / 'brand_icons.py'),\n"
+        "                        'install', str(source_tree)], check=True)\n\n",
+    ),
+    "linux": (
+        "scripts/shared.sh",
+        '\t\t"${_main_repo}/utils/patches.py" apply "${_src_dir}" "${_main_repo}/patches" "${_root}/patches"\n',
+        '\t\tpython3 "${_root}/strata/scripts/brand_icons.py" install "${_src_dir}"\n',
+    ),
+}
+
 
 def read_series(path: Path) -> list[str]:
     """Return the non-comment, non-empty lines of a series file."""
@@ -66,6 +85,29 @@ def overlay(platform: str, target: Path, strata_root: Path = ROOT) -> None:
         if l.strip() and not l.lstrip().startswith("#")
     )
     append_once(target / FLAGS_FILES[platform], flags)
+    add_icon_step(platform, target, strata_root)
+
+
+def add_icon_step(platform: str, target: Path, strata_root: Path = ROOT) -> None:
+    """Ship brand_icons.py and its files into the platform repo and run it after the patches."""
+    for rel in ICON_FILES:
+        src, dst = strata_root / rel, target / "strata" / rel
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+    name, anchor, step = ICON_HOOKS[platform]
+    script = target / name
+    text = script.read_text(encoding="utf-8")
+    if step in text:
+        return
+    if text.count(anchor) != 1:
+        raise RuntimeError(f"{script}: cannot find where the patches are applied ({anchor.strip()!r}); "
+                           "update ICON_HOOKS in scripts/overlay.py for this upstream")
+    # Windows: before the anchor (the next step); Linux: after it (the patch line itself).
+    text = text.replace(anchor, step + anchor) if platform == "windows" else text.replace(anchor, anchor + step)
+    script.write_text(text, encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
