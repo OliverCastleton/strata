@@ -17,3 +17,4 @@ strata/omnibox/sectioned-dropdown.patch
 strata/keys/custom-shortcuts.patch
 strata/sidebar/host-sidebar.patch
 strata/sidebar/sidebar-api.patch
+strata/defaults/no-ntp-footer.patch
