@@ -80,6 +80,25 @@ The C:\strata clone is a build copy. Exported patches are committed from the age
 not here. A build agent copies its patches over (`scp -r patches <host>:C:/strata/`), builds, and
 copies exported ones back.
 
+### Building a branch that is not on GitHub yet
+
+Patches that have never been compiled wait on an agent's local branch, so a broken one never starts a
+day-long CI build. The agent sends such a branch as a git bundle, and the build copy checks it out:
+
+```sh
+# on the agent's machine
+git bundle create first-build.bundle origin/main..a1/first-build
+scp first-build.bundle <host>:C:/strata/
+```
+```powershell
+cd C:\strata
+git fetch first-build.bundle a1/first-build:a1/first-build
+git checkout a1/first-build
+powershell -ExecutionPolicy Bypass -File scripts\laptop\build.ps1
+```
+
+When it builds and works, the agent lands the branch and the build copy goes back to `main`.
+
 ## Omarchy (Linux)
 
 CI builds the Linux release. Most of Strata's C++ is shared, so patches tried on Windows usually
