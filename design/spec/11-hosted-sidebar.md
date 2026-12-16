@@ -35,7 +35,13 @@ New `chrome/browser/ui/views/strata/strata_sidebar_view.{h,cc}`:
   is `browser->GetSessionID().id()`, the window's ID in the extension APIs.
 - Watches `ExtensionRegistry`. If Strata Sidebar is unloaded (update, reload, disabled) it drops the host and
   shows the native list again; when the sidebar loads again it creates a new host.
-- If the renderer crashes, reloads the page once, then falls back to the native list.
+- If the page closes itself or its renderer crashes, reloads it (up to 3 times), then falls back to the
+  native list.
+- Forwards hover: the page draws in its own native window, so the region's views never see the pointer
+  over it. A pre-target event handler on the page's window reports enter, move and exit to the region,
+  which treats them like its own `OnMouseEntered` / `OnMouseExited`. The region's exit handling waits while
+  the pointer is still inside the column (`IsMouseHovered()`), as Chromium already does on Windows, so
+  moving between the page and the top buttons does not collapse it.
 
 `vertical_tab_strip_region_view.cc`:
 - `AddTabStripView`: after inserting the native list, if the sidebar extension is enabled for this profile
@@ -70,6 +76,30 @@ Backed by the window's `tabs::VerticalTabStripStateController::From(browser)` (`
 - The peek (`is-peek`) is not used when hosted: Chromium's expand on hover opens the real sidebar over the page.
 - Auto-collapse below a 900 px window (`01-sidebar.md`): the background worker watches
   `chrome.windows.onBoundsChanged` and calls `setSidebarCollapsed`. It never expands a sidebar the user collapsed.
+
+## Status (16 Dec 2026)
+- Extension side of steps 1 and 2: landed (Sidebar 0.10.2, 0.11.0), with an e2e test of the hosted page at
+  rail and full width. Without the patches nothing changes.
+- Patches `strata/sidebar/host-sidebar.patch` and `strata/sidebar/sidebar-api.patch`: written against
+  159.0.8154.58 and checked to apply to the pristine files, but **not compiled yet**. They wait on branch
+  `a1/hosted-sidebar` until they build on the Windows machine (`scripts/laptop/README.md`), so a broken
+  patch never starts a day-long CI build.
+
+## Manual checks on the first build
+1. New window: the Strata tree on the left, no native tab list, no native New tab button. Tabs, groups,
+   menus, drag and drop, `Ctrl Shift A` work as in the side panel. A second window lists its own tabs.
+2. Collapse (header button, rail's top button, `Ctrl B`): the column becomes the 56 px rail; hovering it
+   opens the full tree over the page without moving the page; leaving closes it; a menu or the search
+   having focus keeps it open.
+3. Drag the column's right edge: the tree follows; narrower than 126 px snaps to the rail.
+4. Shrink the window below 900 px: it collapses; widen it: it expands. Collapse by hand, shrink and widen:
+   it stays collapsed.
+5. `chrome://extensions`, turn Strata Sidebar off: Chromium's tab list and New tab button come back; on:
+   the sidebar returns. `--strata-native-tabs` on the command line: Chromium's list.
+6. Right-click the column's top area > horizontal tabs: Chromium's horizontal tabs, visible and working;
+   back to vertical: the sidebar again.
+7. Incognito window: Chromium's own list.
+8. Windows 11 and Hyprland: clicking the sidebar never drags the window; the column's empty top area does.
 
 ## Order of work (each step builds and is tried on the laptop before the next)
 1. **Host**: `StrataSidebarView`, the `AddTabStripView` change, the `?window=` reading in `panel.ts`.
