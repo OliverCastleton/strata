@@ -13,8 +13,14 @@ if (-not $ExtensionsOnly) {
   $tag = gh release view --repo $repo --json tagName -q .tagName
   $dir = Join-Path $env:TEMP "strata-$tag"
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  gh release download $tag --repo $repo --pattern '*windows-x64-installer.exe' --dir $dir --clobber
+  gh release download $tag --repo $repo --pattern '*windows-x64-installer.exe' --pattern 'SHA256SUMS' --dir $dir --clobber
   $installer = Get-ChildItem $dir -Filter '*installer.exe' | Select-Object -First 1
+  if (-not $installer) { throw "Could not download the installer of $tag" }
+  # Same check as the extensions below and install.sh on Linux: never run a damaged download.
+  $line = Get-Content (Join-Path $dir 'SHA256SUMS') | Where-Object { $_ -match ('\s\*?' + [regex]::Escape($installer.Name) + '$') } | Select-Object -First 1
+  if (-not $line) { throw "SHA256SUMS of $tag has no line for $($installer.Name)" }
+  $want = ($line -split '\s+')[0].ToLower()
+  if ((Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower() -ne $want) { throw "$($installer.Name) checksum mismatch" }
   Write-Host "Installing Strata $tag"
   Start-Process -FilePath $installer.FullName -Wait
 }
