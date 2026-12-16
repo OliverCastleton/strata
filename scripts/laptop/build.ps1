@@ -87,6 +87,8 @@ if ($Fresh -or -not $prepared) {
   Say "Incremental build on Chromium $chromium"
   if (-not (Test-Path (Join-Path $ucw 'build\strata-dev.git'))) { Run python3 $dev --src $src init }
   Run python3 $dev --src $src sync
+  # A fresh build copies Strata's logo after the patches (overlay.py); keep it current here too.
+  Run python3 (Join-Path $repo 'scripts\brand_icons.py') install $src
   # overlay.py also appends flags.strata.gn; a flags change needs a fresh build.
   Push-Location $src
   try {

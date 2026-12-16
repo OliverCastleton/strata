@@ -45,7 +45,10 @@ def test_install_replaces_chromiums_images(tmp_path):
     assert len(bi.install(src)) == len(bi.files())
     for rel in bi.files():
         assert (src / bi.THEME / rel).read_bytes() == (bi.OUT / rel).read_bytes()
-    bi.install(src)  # again: no harm
+    # Again: nothing to change, so no time stamp moves and ninja rebuilds nothing.
+    stamps = {rel: (src / bi.THEME / rel).stat().st_mtime_ns for rel in bi.files()}
+    assert bi.install(src) == []
+    assert stamps == {rel: (src / bi.THEME / rel).stat().st_mtime_ns for rel in bi.files()}
 
 
 def test_install_stops_when_chromium_moved_a_file(tmp_path):

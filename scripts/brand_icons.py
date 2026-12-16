@@ -90,9 +90,11 @@ def install(src: Path) -> list[str]:
             problems.append(f"{THEME / rel} is {png_size(target)} now, not {PNGS[rel][1:]}: check what it is used for")
     if problems:
         raise SystemExit("brand_icons: nothing copied:\n  " + "\n  ".join(problems))
-    for rel in files():
+    # Only files that differ: an unchanged image keeps its time stamp, so ninja rebuilds nothing.
+    changed = [rel for rel in files() if (theme / rel).read_bytes() != (OUT / rel).read_bytes()]
+    for rel in changed:
         shutil.copyfile(OUT / rel, theme / rel)
-    return files()
+    return changed
 
 
 # ---------------------------------------------------------------- generate (development only)
@@ -170,7 +172,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "install":
         n = len(install(args.src))
-        print(f"brand_icons: Strata's logo in {n} files under {args.src / THEME}")
+        print(f"brand_icons: Strata's logo in place under {args.src / THEME} ({n} files changed)")
     elif args.cmd == "generate":
         generate()
         print(f"brand_icons: drew {len(files())} files in {OUT}")
