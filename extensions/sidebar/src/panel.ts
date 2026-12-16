@@ -41,6 +41,7 @@ import {
 import {
   skinChoices, THEMES, THEME_LABELS, applyKit, h, icon, layersMark, loadPrefs, savePrefs, type IconName,
 } from "../../shared/ui";
+import { hostParams } from "./host";
 
 let sleepPrefs: SleepPrefs = normalizeSleep(undefined);
 let mirrorOn = true;
@@ -1700,7 +1701,10 @@ function fillIcons(): void {
 async function main(): Promise<void> {
   await applyKit();
   fillIcons();
-  windowId = (await chrome.windows.getCurrent()).id ?? -1;
+  const host = hostParams(location.search);
+  $("#app").classList.toggle("is-hosted", host.hosted);
+  // In the tab strip the browser names the window; getCurrent() would be the focused one.
+  windowId = host.windowId ?? (await chrome.windows.getCurrent()).id ?? -1;
   [state, tabs] = await Promise.all([load(), allTabs(), loadLibrary()]);
   const got = await chrome.storage.local.get([SLEEP_KEY, MIRROR_KEY]);
   sleepPrefs = normalizeSleep(got[SLEEP_KEY]);
