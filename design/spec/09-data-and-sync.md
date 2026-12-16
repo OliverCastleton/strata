@@ -82,10 +82,18 @@ A live group may be linked to a folder (`folderId` on the group; otherwise match
 - "Save group" adds missing addresses and never removes any.
 - Deleting the folder just unlinks the live group.
 
-## 5. Workspaces (later)
-The plan makes each workspace a Chromium profile, so each has its own bookmarks. The current sync request
-has no profile or workspace ID: two profiles on one account would merge into one library. Before
-workspaces ship, add a workspace ID to sync (needs a Soros server change) or sync only one profile.
+## 5. Workspaces
+Each workspace is a Chromium profile with its own bookmarks, and each syncs its own library: the request
+names the workspace (`workspace`, "" for the first one) and Soros keeps them apart. A Soros server that
+predates this does not echo `workspace` back; the sidebar then stops before pushing anything, so libraries
+never mix.
+
+## Tests
+- Unit tests (`extensions/sidebar/test/sync.test.ts`) cover merging, tombstones, unknown kinds and order.
+- `extensions/e2e/sync.spec.ts` runs two real browsers against a real Soros server: a first sync that merges
+  a page both already had, a rename and a delete going across, and a quiet round after. It is opt-in
+  (`SOROS_TEST_URL`, `SOROS_TEST_TOKEN`; see the file) and was first run, and passed, on 16 Dec 2026 against
+  a throwaway Soros core. It runs without Strata's patches, so it covers only the first workspace ("").
 
 ## 6. New permissions
 `contextMenus`, `activeTab`, `webNavigation`, host access for `https://duckduckgo.com/*`,
