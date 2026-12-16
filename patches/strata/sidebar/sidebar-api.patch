@@ -1,0 +1,160 @@
+--- a/chrome/browser/extensions/api/strata/BUILD.gn
++++ b/chrome/browser/extensions/api/strata/BUILD.gn
+@@ -22,8 +22,11 @@
+     "//chrome/browser/profiles:profile_util",
+     "//chrome/browser/themes",
+     "//chrome/browser/ui:accelerator_table",
++    "//chrome/browser/ui/browser_window",
++    "//chrome/browser/ui/tabs",
+     "//chrome/common/extensions/api",
+     "//components/prefs",
++    "//components/sessions:session_id",
+     "//skia",
+     "//ui/base/mojom",
+   ]
+--- a/chrome/browser/extensions/api/strata/strata_api.cc
++++ b/chrome/browser/extensions/api/strata/strata_api.cc
+@@ -26,6 +26,9 @@
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/accelerator_table.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
++#include "components/sessions/core/session_id.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/common/extensions/api/strata.h"
+ #include "third_party/skia/include/core/SkColor.h"
+@@ -238,4 +241,61 @@
+   return RespondNow(NoArguments());
+ }
+ 
++namespace {
++
++// The window with this chrome.windows id, if it belongs to the caller's
++// workspace (profile, or its incognito profile).
++BrowserWindowInterface* StrataWindow(content::BrowserContext* context,
++                                     int window_id) {
++  BrowserWindowInterface* browser = BrowserWindowInterface::FromSessionID(
++      SessionID::FromSerializedValue(window_id));
++  if (!browser || browser->GetProfile()->GetOriginalProfile() !=
++                      Profile::FromBrowserContext(context)
++                          ->GetOriginalProfile()) {
++    return nullptr;
++  }
++  return browser;
++}
++
++}  // namespace
++
++ExtensionFunction::ResponseAction StrataGetSidebarStateFunction::Run() {
++  std::optional<strata::GetSidebarState::Params> params =
++      strata::GetSidebarState::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  BrowserWindowInterface* browser =
++      StrataWindow(browser_context(), params->window_id);
++  if (!browser) {
++    return RespondNow(Error("No such window"));
++  }
++  const tabs::VerticalTabStripStateController* controller =
++      tabs::VerticalTabStripStateController::From(browser);
++  strata::SidebarState state;
++  state.hosted = controller && controller->ShouldDisplayVerticalTabs();
++  state.collapsed = controller && controller->IsCollapsed();
++  state.width = controller ? controller->GetUncollapsedWidth() : 0;
++  return RespondNow(
++      ArgumentList(strata::GetSidebarState::Results::Create(state)));
++}
++
++ExtensionFunction::ResponseAction StrataSetSidebarCollapsedFunction::Run() {
++  std::optional<strata::SetSidebarCollapsed::Params> params =
++      strata::SetSidebarCollapsed::Params::Create(args());
++  EXTENSION_FUNCTION_VALIDATE(params);
++  BrowserWindowInterface* browser =
++      StrataWindow(browser_context(), params->window_id);
++  if (!browser) {
++    return RespondNow(Error("No such window"));
++  }
++  tabs::VerticalTabStripStateController* controller =
++      tabs::VerticalTabStripStateController::From(browser);
++  if (!controller || !controller->ShouldDisplayVerticalTabs()) {
++    return RespondNow(Error("This window shows horizontal tabs"));
++  }
++  if (controller->IsCollapsed() != params->collapsed) {
++    controller->RequestCollapse(params->collapsed);
++  }
++  return RespondNow(NoArguments());
++}
++
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/strata/strata_api.h
++++ b/chrome/browser/extensions/api/strata/strata_api.h
+@@ -70,6 +70,26 @@
+   ResponseAction Run() override;
+ };
+ 
++class StrataGetSidebarStateFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.getSidebarState", UNKNOWN)
++  StrataGetSidebarStateFunction() = default;
++
++ private:
++  ~StrataGetSidebarStateFunction() override = default;
++  ResponseAction Run() override;
++};
++
++class StrataSetSidebarCollapsedFunction : public ExtensionFunction {
++ public:
++  DECLARE_EXTENSION_FUNCTION("strata.setSidebarCollapsed", UNKNOWN)
++  StrataSetSidebarCollapsedFunction() = default;
++
++ private:
++  ~StrataSetSidebarCollapsedFunction() override = default;
++  ResponseAction Run() override;
++};
++
+ }  // namespace extensions
+ 
+ #endif  // CHROME_BROWSER_EXTENSIONS_API_STRATA_STRATA_API_H_
+--- a/chrome/common/extensions/api/strata.idl
++++ b/chrome/common/extensions/api/strata.idl
+@@ -58,6 +58,21 @@
+ 
+   callback ShortcutsCallback = void(Shortcuts shortcuts);
+ 
++  // The column on the left of a window that hosts the Strata Sidebar
++  // (design/spec/11-hosted-sidebar.md).
++  dictionary SidebarState {
++    // True while the window shows the vertical tab strip, where Strata hosts
++    // the sidebar. False with horizontal tabs.
++    boolean hosted;
++    // Collapsed to the narrow rail. It may still be open over the page while
++    // the pointer is on it.
++    boolean collapsed;
++    // The column's width when it is not collapsed, in DIPs.
++    long width;
++  };
++
++  callback SidebarStateCallback = void(SidebarState state);
++
+   interface Functions {
+     // Sets the browser's color theme, replacing any installed theme.
+     // |callback|: Returns a Promise which resolves once the theme is applied.
+@@ -86,5 +101,18 @@
+     // open windows keep their keys until they're closed).
+     // |callback|: Returns a Promise which resolves once they're saved.
+     static void setShortcuts(Shortcut[] custom, optional VoidCallback callback);
++
++    // The sidebar column of a window of this workspace.
++    // |windowId|: the window's id, as in chrome.windows.
++    // |callback|: Returns a Promise which resolves with the state.
++    static void getSidebarState(long windowId, SidebarStateCallback callback);
++
++    // Collapses the sidebar column to the rail, or expands it (animated, as
++    // the browser's own collapse button does). Fails when the window shows
++    // horizontal tabs.
++    // |callback|: Returns a Promise which resolves once the change started.
++    static void setSidebarCollapsed(long windowId,
++                                    boolean collapsed,
++                                    optional VoidCallback callback);
+   };
+ };

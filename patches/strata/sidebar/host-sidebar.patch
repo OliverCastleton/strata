@@ -23,7 +23,15 @@
      "//chrome/browser/ui/views/eye_dropper",
      "//chrome/browser/ui/views/frame",
      "//chrome/browser/ui/views/fullscreen_control",
-@@ -956,6 +963,7 @@
+@@ -944,6 +951,7 @@
+     "//components/saved_tab_groups/public:features",
+     "//components/search",
+     "//components/sessions",
++    "//components/sessions:session_id",
+     "//components/split_tabs",
+     "//components/startup_metric_utils",
+     "//components/sync/service",
+@@ -956,6 +964,7 @@
      "//components/version_info:channel",
      "//components/web_modal",
      "//content/public/browser",
@@ -31,7 +39,7 @@
      "//content/public/common",
      "//extensions/common",
      "//media/capture:capture_switches",
-@@ -980,6 +988,7 @@
+@@ -980,6 +989,7 @@
      "//ui/gfx/animation",
      "//ui/gfx/geometry",
      "//ui/views",
